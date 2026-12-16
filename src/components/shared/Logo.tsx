@@ -51,38 +51,3 @@ export function LogoMark({
     </svg>
   );
 }
-
-/** نشان + نام برند برای هدر و Splash */
-export function LogoLockup({
-  size = 38,
-  light = true,
-  className,
-}: {
-  size?: number;
-  light?: boolean;
-  className?: string;
-}) {
-  return (
-    <div className={cn('flex items-center gap-2.5', className)}>
-      <LogoMark size={size} />
-      <div className="flex flex-col leading-tight">
-        <span
-          className={cn(
-            'text-lg font-black tracking-tight',
-            light ? 'text-cream-50' : 'text-brand-900'
-          )}
-        >
-          پارس
-        </span>
-        <span
-          className={cn(
-            'text-[10px]',
-            light ? 'text-brand-200' : 'text-ink-500'
-          )}
-        >
-          خشکبار و مغزهای تازه
-        </span>
-      </div>
-    </div>
-  );
-}

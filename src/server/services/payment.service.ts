@@ -76,7 +76,18 @@ export async function getPaymentConfig(): Promise<PaymentConfig> {
 
 /** آدرس مطلق صفحه بازگشت — ترجیحاً از NEXT_PUBLIC_SITE_URL وگرنه origin درخواست */
 export function paymentCallbackUrl(origin: string, orderCode: string): string {
-  const base = (process.env.NEXT_PUBLIC_SITE_URL ?? '').trim().replace(/\/$/, '') || origin;
+  const raw = (process.env.NEXT_PUBLIC_SITE_URL ?? '').trim().replace(/\/$/, '');
+  let base = origin;
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        base = raw;
+      }
+    } catch {
+      // ignore invalid placeholder URL in env
+    }
+  }
   return `${base}/payment/callback?order=${encodeURIComponent(orderCode)}`;
 }
 

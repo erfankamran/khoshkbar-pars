@@ -37,7 +37,19 @@ export function isNutAvatarUrl(url: string): boolean {
   return NUT_AVATAR_URLS.includes(url);
 }
 
+export function isVercelBlobUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.endsWith('.blob.vercel-storage.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** گارد ذخیره‌سازی: شخصیت پارس یا آپلود امن رسانه — هر چیز دیگر رد می‌شود */
 export function isAllowedAvatarUrl(url: string): boolean {
-  return isNutAvatarUrl(url) || url.startsWith('/api/media/');
+  return isNutAvatarUrl(url) || url.startsWith('/api/media/') || isVercelBlobUrl(url);
 }

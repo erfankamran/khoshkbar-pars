@@ -62,13 +62,13 @@ function allowedApiHosts(req: NextRequest): Set<string> {
 }
 
 // پیش‌نمایش پلتفرم — الگوی زیردامنه (فقط خارج از production اعتبار دارد)
-const PREVIEW_ORIGIN_SUFFIX = '.space-z.ai';
+const PREVIEW_ORIGIN_SUFFIXES = ['.space-z.ai', '.run.app'];
 
 function isTrustedApiOriginHost(originHost: string, req: NextRequest): boolean {
   if (allowedApiHosts(req).has(originHost)) return true;
   return (
     process.env.NODE_ENV !== 'production' &&
-    originHost.endsWith(PREVIEW_ORIGIN_SUFFIX)
+    PREVIEW_ORIGIN_SUFFIXES.some((suffix) => originHost.endsWith(suffix))
   );
 }
 

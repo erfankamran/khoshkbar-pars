@@ -1,8 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { del, list, put } from '@vercel/blob';
 import { ApiError } from '@/server/lib/api';
+import { isVercelBlobUrl } from '@/lib/avatars';
 import { db } from '@/lib/db';
+
+function isVercelBlobConfigured(): boolean {
+  return Boolean(
+    process.env.BLOB_READ_WRITE_TOKEN?.trim() ||
+      (process.env.VERCEL_OIDC_TOKEN?.trim() && process.env.BLOB_STORE_ID?.trim())
+  );
+}
 
 /**
  * نگهداری رسانه (فاز ۲ — تصمیم معماری تأییدشده)
@@ -158,6 +167,22 @@ export async function saveUploadedImage(
   const yyyy = now.getUTCFullYear().toString();
   const mm = (now.getUTCMonth() + 1).toString().padStart(2, '0');
   const fileName = `${randomUUID()}.${EXT_BY_MIME[mime]}`;
+  const blobPath = `${kind}/${yyyy}/${mm}/${fileName}`;
+
+  if (isVercelBlobConfigured()) {
+    const blob = await put(blobPath, Buffer.from(bytes), {
+      access: 'public',
+      addRandomSuffix: false,
+      contentType: mime,
+    });
+    return {
+      filePath: blob.pathname,
+      url: blob.url,
+      mime,
+      bytes: bytes.byteLength,
+    };
+  }
+
   const relativePath = path.join(kind, yyyy, mm, fileName);
   const absolutePath = path.join(MEDIA_ROOT, relativePath);
 
@@ -241,6 +266,34 @@ export interface MediaFile {
  * ساختار پوشه‌ها: <kind>/<yyyy>/<mm>/<uuid>.<ext> — اسکن بازگشتی با سقف امن.
  */
 export async function listMediaFiles(max = 600): Promise<MediaFile[]> {
+  if (isVercelBlobConfigured()) {
+    const out: MediaFile[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await list({
+        limit: Math.min(max - out.length, 1000),
+        cursor,
+      });
+      for (const blob of page.blobs) {
+        if (out.length >= max) break;
+        const ext = path.posix.extname(blob.pathname).slice(1).toLowerCase();
+        if (!EXTENSIONS.has(ext)) continue;
+        out.push({
+          url: blob.url,
+          filePath: blob.pathname,
+          kind: blob.pathname.split('/')[0] ?? 'general',
+          mime: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+          bytes: blob.size,
+          mtime: blob.uploadedAt.toISOString(),
+        });
+      }
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor && out.length < max);
+
+    out.sort((a, b) => (a.mtime < b.mtime ? 1 : -1));
+    return out.slice(0, max);
+  }
+
   const out: MediaFile[] = [];
 
   async function walk(dir: string, rel: string, depth: number): Promise<void> {
@@ -316,6 +369,22 @@ export async function findMediaReferences(url: string): Promise<string[]> {
  * اگر تصویر جایی در حال استفاده باشد → ApiError 409 با فهرست بخش‌ها.
  */
 export async function deleteMediaFile(url: string): Promise<{ deleted: string }> {
+  if (isVercelBlobUrl(url)) {
+    if (!isVercelBlobConfigured()) {
+      throw new ApiError(500, 'CONFIGURATION', 'پیکربندی Vercel Blob در سرور کامل نیست');
+    }
+    const refs = await findMediaReferences(url);
+    if (refs.length > 0) {
+      throw new ApiError(
+        409,
+        'MEDIA_IN_USE',
+        `این تصویر در حال استفاده است: ${refs.join('، ')} — ابتدا آن را از این بخش‌ها حذف کنید`
+      );
+    }
+    await del(url);
+    return { deleted: url };
+  }
+
   const PREFIX = '/api/media/';
   if (!url.startsWith(PREFIX)) {
     throw new ApiError(400, 'VALIDATION', 'نشانی رسانه نامعتبر است');

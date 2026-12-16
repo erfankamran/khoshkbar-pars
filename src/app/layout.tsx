@@ -18,6 +18,21 @@ const vazirmatn = Vazirmatn({
 // دامنهٔ رسمی تولید https://souffle.space-z.ai تا canonical/OG همیشه درست بمانند
 const FALLBACK_URL = 'https://souffle.space-z.ai';
 
+function safeSiteUrl(raw?: string): string {
+  const candidate = raw?.trim();
+  if (candidate) {
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.toString().replace(/\/$/, '');
+      }
+    } catch {
+      // ignore invalid placeholder URL in env
+    }
+  }
+  return FALLBACK_URL;
+}
+
 /**
  * متادیتای پویا (فاز ۲) — نام و توضیح برند از تنظیمات پنل (جدول Setting،
  * namespace برند) خوانده می‌شود؛ پیش‌فرض‌ها همان ثابت‌های قبلی هستند تا
@@ -41,7 +56,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
   // دامنهٔ رسمی تولید: https://souffle.space-z.ai — مقدار در زمان کامپایل داخل
   // باندل قفل می‌شود؛ تغییر آن = ویرایش .env + کامیت + کامپایل مجدد (کامیت a0c7f08).
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? FALLBACK_URL;
+  const siteUrl = safeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL);
   const logoAbsolute = logoUrl.startsWith('http') ? logoUrl : `${siteUrl}${logoUrl}`;
   const fullTitle = `${brandName} | فروشگاه خشکبار و آجیل`;
 
@@ -100,7 +115,7 @@ export const viewport: Viewport = {
 async function organizationJsonLd() {
   const brand = await getBrandTheme();
   // همان دامنهٔ رسمی تولید — JSON-LD هم باید آدرس مطلق درست بدهد
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? FALLBACK_URL;
+  const siteUrl = safeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL);
   const logoAbsolute = brand.logoUrl
     ? brand.logoUrl.startsWith('http')
       ? brand.logoUrl

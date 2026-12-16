@@ -7,7 +7,6 @@ import type { NextConfig } from "next";
 const DEV_MODE = process.env.NEXT_PUBLIC_DEV_MODE === "true";
 
 const nextConfig: NextConfig = {
-  output: "standalone",
   // ——— متغیرهای درون‌بندی‌شدهٔ باندل (منبع: .env) ———
   // فقط مقادیر «عمومی» (کدهای نمایشی OTP) اینجا inline می‌شوند؛ اسرار
   // (AUTH_SECRET / VAPID_*) هرگز از این مسیر عبور نمی‌کنند تا به کلاینت نشت نکنند.
@@ -34,7 +33,19 @@ const nextConfig: NextConfig = {
   // به‌طور پیش‌فرض درخواست‌های بین‌دامنه به /_next/* (CSS/JS) را با 403 می‌بندد
   // و صفحه سفید می‌شود. این خط همان دامنه‌ها را مجاز می‌کند (الگوی * فقط
   // زیردامنه‌ها را می‌گیرد).
-  allowedDevOrigins: ["*.space-z.ai"],
+  allowedDevOrigins: ["**.space-z.ai", "**.run.app"],
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "**.public.blob.vercel-storage.com",
+      },
+      {
+        protocol: "https",
+        hostname: "**.blob.vercel-storage.com",
+      },
+    ],
+  },
   experimental: {
     // درخت‌هیزن بهتر آیکون‌ها و انیمیشن‌ها در سرعت کامپایل dev
     optimizePackageImports: ["lucide-react", "framer-motion"],
