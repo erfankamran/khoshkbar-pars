@@ -50,6 +50,8 @@ function allowedApiHosts(req: NextRequest): Set<string> {
   add(req.headers.get('x-forwarded-host'));
   add(req.headers.get('host'));
   hosts.add(req.nextUrl.host.toLowerCase());
+  add(process.env.VERCEL_URL);
+  add(process.env.VERCEL_PROJECT_PRODUCTION_URL);
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? '').trim();
   if (siteUrl) {
     try {

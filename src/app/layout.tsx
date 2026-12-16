@@ -14,12 +14,12 @@ const vazirmatn = Vazirmatn({
   display: 'swap',
 });
 
-// fallback فقط وقتی .env مقدار نداشته باشد (مثلاً بازنویسی بوت پلتفرم) —
-// دامنهٔ رسمی تولید https://souffle.space-z.ai تا canonical/OG همیشه درست بمانند
-const FALLBACK_URL = 'https://souffle.space-z.ai';
+// fallback وقتی NEXT_PUBLIC_SITE_URL تنظیم نشده باشد — دامنهٔ رسمی تولید روی Vercel
+const FALLBACK_URL = 'https://khoshkbar-pars.vercel.app';
 
 function safeSiteUrl(raw?: string): string {
-  const candidate = raw?.trim();
+  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  const candidate = raw?.trim() || (vercelProd ? `https://${vercelProd}` : '');
   if (candidate) {
     try {
       const parsed = new URL(candidate);
@@ -54,8 +54,7 @@ export async function generateMetadata(): Promise<Metadata> {
     // دیتابیس در دسترس نیست → پیش‌فرض‌ها (ساخت و prerender نباید بشکند)
   }
 
-  // دامنهٔ رسمی تولید: https://souffle.space-z.ai — مقدار در زمان کامپایل داخل
-  // باندل قفل می‌شود؛ تغییر آن = ویرایش .env + کامیت + کامپایل مجدد (کامیت a0c7f08).
+  // دامنهٔ رسمی تولید — مقدار در زمان کامپایل/اجرا از env یا fallback خوانده می‌شود
   const siteUrl = safeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL);
   const logoAbsolute = logoUrl.startsWith('http') ? logoUrl : `${siteUrl}${logoUrl}`;
   const fullTitle = `${brandName} | فروشگاه خشکبار و آجیل`;

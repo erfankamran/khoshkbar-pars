@@ -76,7 +76,11 @@ export async function getPaymentConfig(): Promise<PaymentConfig> {
 
 /** آدرس مطلق صفحه بازگشت — ترجیحاً از NEXT_PUBLIC_SITE_URL وگرنه origin درخواست */
 export function paymentCallbackUrl(origin: string, orderCode: string): string {
-  const raw = (process.env.NEXT_PUBLIC_SITE_URL ?? '').trim().replace(/\/$/, '');
+  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  const raw = (
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    (vercelProd ? `https://${vercelProd}` : '')
+  ).replace(/\/$/, '');
   let base = origin;
   if (raw) {
     try {
