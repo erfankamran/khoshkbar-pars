@@ -1,9 +1,30 @@
 'use client';
 
-import { useState } from 'react';
-import { ChevronRight, Loader2, PackageOpen } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Apple,
+  Bean,
+  Cherry,
+  ChevronRight,
+  Cookie,
+  Droplet,
+  Droplets,
+  Flower2,
+  Gift,
+  Grape,
+  LayoutGrid,
+  Leaf,
+  Loader2,
+  Nut,
+  PackageOpen,
+  Sparkles,
+  Sprout,
+  Sun,
+  Trees,
+  type LucideIcon,
+} from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/shared/States';
-import { CategoryChipSkeleton, ProductCardSkeleton } from '@/components/shared/Skeletons';
+import { ProductCardSkeleton } from '@/components/shared/Skeletons';
 import { ProductCard } from '@/components/product/ProductCard';
 import { useApi } from '@/hooks/use-api';
 import { useDragScroll } from '@/hooks/use-drag-scroll';
@@ -18,10 +39,34 @@ import type { getCategories } from '@/server/services/catalog.service';
 
 type CategoriesResponse = Awaited<ReturnType<typeof getCategories>>;
 
+/** آیکون‌های مینیمال دسته‌بندی‌ها در نوار تب فروشگاه */
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  pistachio: Nut,
+  almond: Bean,
+  walnut: Trees,
+  hazelnut: Cookie,
+  raisin: Grape,
+  date: Sun,
+  'dried-fig': Flower2,
+  'dried-mulberry': Cherry,
+  'dried-fruit': Apple,
+  'mixed-nuts': Sparkles,
+  'seeds-kernels': Sprout,
+  'corporate-gifts': Gift,
+  'therapeutic-oils': Droplet,
+  'edible-oils': Droplets,
+};
+
+function getCategoryIcon(slug?: string): LucideIcon {
+  if (!slug) return LayoutGrid;
+  return CATEGORY_ICONS[slug] ?? Leaf;
+}
+
 /**
  * صفحه دسته‌بندی (فاز ۷ — بخش ۵.۱ مشخصات)
  *
- * - چیپ دسته‌ها: تعویض سریع با replace در پشته ناوبری (Back → صفحه قبل)
+ * - چیپ دسته‌ها با آیکون مینیمال و اسکرول خودکار تب فعال به مرکز نوار
+ * - تعویض سریع با replace در پشته ناوبری (Back → صفحه قبل)
  * - مرتب‌سازی سمت سرور: پرفروش‌ترین / جدیدترین / ارزان‌ترین / گران‌ترین
  * - گرید ۲ ستونه + «نمایش بیشتر» (append — بدون پرش اسکرول)
  * - سه حالت الزامی: Skeleton / Error + تلاش مجدد / داده + حالت خالی
@@ -39,6 +84,8 @@ export function CategoryView({ slug }: { slug?: string }) {
   const replace = useRouterStore((s) => s.replace);
   const chipsDrag = useDragScroll<HTMLElement>();
   const sortDrag = useDragScroll<HTMLDivElement>();
+  const tabRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const hasCenteredRef = useRef(false);
 
   const [activeSort, setActiveSort] = useState<ProductSort>('popular');
 
@@ -63,6 +110,33 @@ export function CategoryView({ slug }: { slug?: string }) {
     ? categoryList?.find((c) => c.slug === slug)
     : undefined;
   const pageTitle = activeCategory?.title ?? 'همه محصولات';
+
+  // اسکرول تب فعال به وسط نوار افقی (سازگار با RTL در همه مرورگرها)
+  useEffect(() => {
+    if (!categoryList) return;
+    const key = slug ?? '__all__';
+    const raf = requestAnimationFrame(() => {
+      const nav = chipsDrag.ref.current;
+      const btn = tabRefs.current.get(key);
+      if (!nav || !btn) return;
+      const navRect = nav.getBoundingClientRect();
+      const btnRect = btn.getBoundingClientRect();
+      const delta = btnRect.left + btnRect.width / 2 - (navRect.left + navRect.width / 2);
+      if (Math.abs(delta) > 1) {
+        nav.scrollBy({
+          left: delta,
+          behavior: hasCenteredRef.current ? 'smooth' : 'auto',
+        });
+      }
+      hasCenteredRef.current = true;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [slug, categoryList, chipsDrag.ref]);
+
+  const setTabRef = (key: string) => (el: HTMLButtonElement | null) => {
+    if (el) tabRefs.current.set(key, el);
+    else tabRefs.current.delete(key);
+  };
 
   const switchCategory = (nextSlug: string | undefined) => {
     if ((slug ?? undefined) === nextSlug) return;
@@ -99,9 +173,9 @@ export function CategoryView({ slug }: { slug?: string }) {
 
       {/* ——— چیپ دسته‌ها ——— */}
       {categoriesLoading ? (
-        <div className="no-scrollbar flex gap-2.5 overflow-x-auto px-4 pt-3">
-          {Array.from({ length: 7 }).map((_, i) => (
-            <CategoryChipSkeleton key={i} />
+        <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pt-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="shimmer h-9 w-24 shrink-0 rounded-full" aria-hidden />
           ))}
         </div>
       ) : (
@@ -117,33 +191,57 @@ export function CategoryView({ slug }: { slug?: string }) {
             aria-label="انتخاب دسته‌بندی"
           >
             {/* همه محصولات */}
-            <button
-              type="button"
-              onClick={() => switchCategory(undefined)}
-              className={cn(
-                'h-8 shrink-0 rounded-full px-3.5 text-xs font-bold transition-colors',
-                !slug
-                  ? 'bg-brand-500 text-white'
-                  : 'bg-white text-ink-600 shadow-card active:bg-cream-100'
-              )}
-            >
-              همه
-            </button>
-            {categoryList.map((c) => (
-              <button
-                key={c.slug}
-                type="button"
-                onClick={() => switchCategory(c.slug)}
-                className={cn(
-                  'h-8 shrink-0 rounded-full px-3.5 text-xs font-bold transition-colors',
-                  slug === c.slug
-                    ? 'bg-brand-500 text-white'
-                    : 'bg-white text-ink-600 shadow-card active:bg-cream-100'
-                )}
-              >
-                {c.title}
-              </button>
-            ))}
+            {(() => {
+              const AllIcon = getCategoryIcon(undefined);
+              const isAll = !slug;
+              return (
+                <button
+                  ref={setTabRef('__all__')}
+                  type="button"
+                  onClick={() => switchCategory(undefined)}
+                  aria-current={isAll ? 'true' : undefined}
+                  className={cn(
+                    'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-colors',
+                    isAll
+                      ? 'bg-brand-500 text-white shadow-card'
+                      : 'bg-white text-ink-600 shadow-card active:bg-cream-100'
+                  )}
+                >
+                  <AllIcon
+                    className={cn('h-3.5 w-3.5 shrink-0', isAll ? 'text-white' : 'text-ink-400')}
+                    strokeWidth={isAll ? 2.2 : 1.8}
+                    aria-hidden
+                  />
+                  <span>همه</span>
+                </button>
+              );
+            })()}
+            {categoryList.map((c) => {
+              const Icon = getCategoryIcon(c.slug);
+              const isActive = slug === c.slug;
+              return (
+                <button
+                  key={c.slug}
+                  ref={setTabRef(c.slug)}
+                  type="button"
+                  onClick={() => switchCategory(c.slug)}
+                  aria-current={isActive ? 'true' : undefined}
+                  className={cn(
+                    'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-colors',
+                    isActive
+                      ? 'bg-brand-500 text-white shadow-card'
+                      : 'bg-white text-ink-600 shadow-card active:bg-cream-100'
+                  )}
+                >
+                  <Icon
+                    className={cn('h-3.5 w-3.5 shrink-0', isActive ? 'text-white' : 'text-ink-400')}
+                    strokeWidth={isActive ? 2.2 : 1.8}
+                    aria-hidden
+                  />
+                  <span>{c.title}</span>
+                </button>
+              );
+            })}
           </nav>
         )
       )}

@@ -103,6 +103,14 @@ export const categoryCreateSchema = z.object({
 
 export const categoryUpdateSchema = categoryCreateSchema.partial();
 
+export const categoryReorderSchema = z.object({
+  ids: z
+    .array(z.string().trim().min(1))
+    .min(1, 'لیست دسته‌ها نباید خالی باشد')
+    .max(200)
+    .refine((ids) => new Set(ids).size === ids.length, 'شناسه تکراری در لیست وجود دارد'),
+});
+
 // ——— بنرها ———
 
 export const bannerCreateSchema = z.object({

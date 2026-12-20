@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { FolderTree, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, FolderTree, GripVertical, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaUploadField } from '@/components/admin/MediaUploadField';
@@ -9,6 +9,7 @@ import { DeleteButton, EmptyState, PageHeader, Pill, mutationError } from '@/com
 import { useApi } from '@/hooks/use-api';
 import { apiPatch, apiPost } from '@/lib/api-client';
 import { toFaDigits } from '@/lib/fa';
+import { cn } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
 import {
   Dialog,
@@ -22,7 +23,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 
 /**
- * مدیریت دسته‌بندی‌ها (فاز ۱۴) — ایجاد/ویرایش/حذف با شمارش محصولات
+ * مدیریت دسته‌بندی‌ها (فاز ۱۴) — ایجاد/ویرایش/حذف و مرتب‌سازی Drag & Drop
+ * ترتیب ذخیره‌شده مستقیماً روی صفحه اول و نوار تب فروشگاه اعمال می‌شود.
  */
 
 interface AdminCategory {
@@ -45,12 +47,64 @@ export default function AdminCategoriesPage() {
   );
 }
 
+function reorderItems<T>(list: T[], fromIndex: number, toIndex: number): T[] {
+  const next = list.slice();
+  const [moved] = next.splice(fromIndex, 1);
+  if (moved === undefined) return list;
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
 function CategoriesContent() {
   const { data, loading, error, reload } = useApi<{ categories: AdminCategory[]; total: number }>(
     '/api/admin/categories'
   );
+  const [items, setItems] = useState<AdminCategory[]>([]);
   const [editing, setEditing] = useState<AdminCategory | null>(null);
   const [creating, setCreating] = useState(false);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+
+  // همگام‌سازی لیست محلی با پاسخ سرور
+  useEffect(() => {
+    if (data?.categories) {
+      setItems(data.categories);
+    }
+  }, [data]);
+
+  const persistOrder = async (nextItems: AdminCategory[], prevItems: AdminCategory[]) => {
+    setItems(nextItems.map((item, idx) => ({ ...item, sortOrder: idx })));
+    setSavingOrder(true);
+    try {
+      await apiPost('/api/admin/categories/reorder', { ids: nextItems.map((c) => c.id) });
+      toast.success('ترتیب نمایش دسته‌بندی‌ها ذخیره شد');
+    } catch (e) {
+      setItems(prevItems);
+      toast.error(mutationError(e));
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const handleDrop = (targetId: string) => {
+    const sourceId = draggedId;
+    setDraggedId(null);
+    setDragOverId(null);
+    if (!sourceId || sourceId === targetId || savingOrder) return;
+    const fromIndex = items.findIndex((c) => c.id === sourceId);
+    const toIndex = items.findIndex((c) => c.id === targetId);
+    if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return;
+    const nextItems = reorderItems(items, fromIndex, toIndex);
+    void persistOrder(nextItems, items);
+  };
+
+  const moveByStep = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (savingOrder || target < 0 || target >= items.length) return;
+    const nextItems = reorderItems(items, index, target);
+    void persistOrder(nextItems, items);
+  };
 
   const toggleActive = async (c: AdminCategory) => {
     try {
@@ -65,16 +119,24 @@ function CategoriesContent() {
     <div>
       <PageHeader
         title="دسته‌بندی‌ها"
-        desc="ساختار طبقه‌بندی محصولات فروشگاه"
+        desc="کارت‌ها را بکشید و رها کنید تا ترتیب نمایش در صفحه اول تنظیم شود"
         action={
-          <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="flex h-10 items-center gap-1.5 rounded-xl bg-brand-600 px-4 text-[12px] font-black text-white hover:bg-brand-700"
-          >
-            <Plus className="h-4 w-4" aria-hidden />
-            دسته جدید
-          </button>
+          <div className="flex items-center gap-2">
+            {savingOrder && (
+              <span className="flex items-center gap-1.5 rounded-xl bg-brand-50 px-3 py-2 text-[11px] font-bold text-brand-700">
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                در حال ذخیره ترتیب…
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              className="flex h-10 items-center gap-1.5 rounded-xl bg-brand-600 px-4 text-[12px] font-black text-white hover:bg-brand-700"
+            >
+              <Plus className="h-4 w-4" aria-hidden />
+              دسته جدید
+            </button>
+          </div>
         }
       />
 
@@ -84,66 +146,141 @@ function CategoriesContent() {
         <EmptyState icon={FolderTree} title="دریافت دسته‌ها ناموفق بود" hint={error ?? undefined} />
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {data.categories.map((c) => (
-            <div key={c.id} className="rounded-3xl border border-cream-200 bg-white p-4 shadow-card">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-3">
-                  {c.imageUrl ? (
-                     
-                    <img
-                      src={c.imageUrl}
-                      alt={`دسته ${c.title}`}
-                      className="h-12 w-12 rounded-2xl object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-cream-100 text-ink-400">
-                      <FolderTree className="h-5 w-5" aria-hidden />
-                    </span>
-                  )}
-                  <div className="min-w-0">
-                    <p className="truncate text-[13px] font-black text-ink-900">{c.title}</p>
-                    <p dir="ltr" className="text-right font-mono text-[10px] text-ink-400">
-                      /{c.slug}
-                    </p>
+          {items.map((c, index) => {
+            const isDragging = draggedId === c.id;
+            const isDropTarget = dragOverId === c.id && draggedId !== c.id;
+            return (
+              <div
+                key={c.id}
+                draggable={!savingOrder}
+                onDragStart={(e) => {
+                  setDraggedId(c.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', c.id);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverId !== c.id) setDragOverId(c.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverId === c.id) setDragOverId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleDrop(c.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedId(null);
+                  setDragOverId(null);
+                }}
+                className={cn(
+                  'rounded-3xl border bg-white p-4 shadow-card transition-all',
+                  isDragging
+                    ? 'scale-[0.98] border-brand-300 opacity-45'
+                    : isDropTarget
+                      ? 'scale-[1.01] border-brand-500 bg-brand-50/40 ring-2 ring-brand-500/30'
+                      : 'border-cream-200'
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex shrink-0 flex-col items-center gap-1">
+                      <span
+                        className={cn(
+                          'flex h-7 w-7 cursor-grab items-center justify-center rounded-lg text-ink-400 hover:bg-cream-100 hover:text-ink-700 active:cursor-grabbing',
+                          savingOrder && 'cursor-wait opacity-50'
+                        )}
+                        title="برای تغییر ترتیب بکشید و رها کنید"
+                        aria-hidden
+                      >
+                        <GripVertical className="h-4 w-4" />
+                      </span>
+                      <span className="rounded-md bg-cream-100 px-1.5 py-0.5 text-[10px] font-black text-ink-500">
+                        {toFaDigits(index + 1)}
+                      </span>
+                    </div>
+                    {c.imageUrl ? (
+                      <img
+                        src={c.imageUrl}
+                        alt={`دسته ${c.title}`}
+                        className="h-12 w-12 shrink-0 rounded-2xl object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-cream-100 text-ink-400">
+                        <FolderTree className="h-5 w-5" aria-hidden />
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-black text-ink-900">{c.title}</p>
+                      <p dir="ltr" className="truncate text-right font-mono text-[10px] text-ink-400">
+                        /{c.slug}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                    <Pill tone={c.isActive ? 'green' : 'ink'}>{c.isActive ? 'فعال' : 'غیرفعال'}</Pill>
+                    <Pill tone="brand">{toFaDigits(c._count.products)} محصول</Pill>
                   </div>
                 </div>
-                <div className="flex flex-col items-end gap-1.5">
-                  <Pill tone={c.isActive ? 'green' : 'ink'}>{c.isActive ? 'فعال' : 'غیرفعال'}</Pill>
-                  <Pill tone="brand">{toFaDigits(c._count.products)} محصول</Pill>
+                {c.description && (
+                  <p className="mt-2 line-clamp-2 text-[11px] leading-5 text-ink-500">{c.description}</p>
+                )}
+                <div className="mt-3 flex items-center justify-between border-t border-dashed border-cream-200 pt-3">
+                  <div className="flex items-center gap-2">
+                    <label className="flex items-center gap-2 text-[11px] font-bold text-ink-600">
+                      <Switch checked={c.isActive} onCheckedChange={() => void toggleActive(c)} />
+                      فعال
+                    </label>
+                    <div className="flex items-center gap-0.5 border-r border-cream-200 pr-2">
+                      <button
+                        type="button"
+                        onClick={() => moveByStep(index, -1)}
+                        disabled={savingOrder || index === 0}
+                        aria-label={`انتقال «${c.title}» به قبل`}
+                        title="جلوتر در نمایش"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream-100 text-ink-600 hover:bg-cream-200 disabled:opacity-30"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveByStep(index, 1)}
+                        disabled={savingOrder || index === items.length - 1}
+                        aria-label={`انتقال «${c.title}» به بعد`}
+                        title="عقب‌تر در نمایش"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream-100 text-ink-600 hover:bg-cream-200 disabled:opacity-30"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditing(c)}
+                      className="flex h-8 items-center gap-1 rounded-lg bg-cream-100 px-2.5 text-[11px] font-bold text-ink-600 hover:bg-cream-200"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden />
+                      ویرایش
+                    </button>
+                    <DeleteButton
+                      path={`/api/admin/categories/${c.id}`}
+                      confirmText={`دسته «${c.title}» حذف شود؟ اگر محصول داشته باشد حذف رد می‌شود.`}
+                      onDeleted={reload}
+                    />
+                  </div>
                 </div>
               </div>
-              {c.description && (
-                <p className="mt-2 line-clamp-2 text-[11px] leading-5 text-ink-500">{c.description}</p>
-              )}
-              <div className="mt-3 flex items-center justify-between border-t border-dashed border-cream-200 pt-3">
-                <label className="flex items-center gap-2 text-[11px] font-bold text-ink-600">
-                  <Switch checked={c.isActive} onCheckedChange={() => void toggleActive(c)} />
-                  فعال
-                </label>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setEditing(c)}
-                    className="flex h-8 items-center gap-1 rounded-lg bg-cream-100 px-2.5 text-[11px] font-bold text-ink-600 hover:bg-cream-200"
-                  >
-                    <Pencil className="h-3 w-3" aria-hidden />
-                    ویرایش
-                  </button>
-                  <DeleteButton
-                    path={`/api/admin/categories/${c.id}`}
-                    confirmText={`دسته «${c.title}» حذف شود؟ اگر محصول داشته باشد حذف رد می‌شود.`}
-                    onDeleted={reload}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {(creating || editing) && (
         <CategoryFormDialog
           category={editing ?? undefined}
+          defaultSortOrder={items.length}
           onClose={() => {
             setCreating(false);
             setEditing(null);
@@ -161,10 +298,12 @@ function CategoriesContent() {
 
 function CategoryFormDialog({
   category,
+  defaultSortOrder,
   onClose,
   onSaved,
 }: {
   category?: AdminCategory;
+  defaultSortOrder: number;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -175,7 +314,7 @@ function CategoryFormDialog({
     description: category?.description ?? '',
     imageUrl: category?.imageUrl ?? '',
     icon: category?.icon ?? '',
-    sortOrder: category?.sortOrder ?? 0,
+    sortOrder: category?.sortOrder ?? defaultSortOrder,
     isActive: category?.isActive ?? true,
   });
   const [saving, setSaving] = useState(false);

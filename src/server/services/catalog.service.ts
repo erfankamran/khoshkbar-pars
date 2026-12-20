@@ -124,7 +124,7 @@ export function toCardDTO(p: ProductRow, role?: string): ProductCardDTO {
 export async function getCategories() {
   const rows = await db.category.findMany({
     where: { isActive: true },
-    orderBy: { sortOrder: 'asc' },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     select: {
       id: true,
       slug: true,

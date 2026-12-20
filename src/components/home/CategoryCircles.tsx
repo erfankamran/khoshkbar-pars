@@ -23,38 +23,40 @@ export function CategoryCircles({ categories }: { categories: CategoryDTO[] }) {
       onPointerDown={drag.onPointerDown}
       onClickCapture={drag.onClickCapture}
       className={cn(
-        'no-scrollbar flex gap-2.5 overflow-x-auto px-4 pb-1',
+        'no-scrollbar overflow-x-auto pb-1',
         drag.dragging ? 'cursor-grabbing' : 'cursor-grab'
       )}
       aria-label="دسته‌بندی محصولات"
     >
-      {categories.map((cat) => (
-        <button
-          key={cat.slug}
-          type="button"
-          onClick={() => push({ view: 'category', params: { slug: cat.slug } })}
-          className="flex w-[72px] shrink-0 flex-col items-center gap-1.5"
-          aria-label={`${cat.title} — ${cat.productCount} محصول`}
-        >
-          <span className="block rounded-2xl border border-cream-200 bg-white p-[3px] shadow-card transition-transform active:scale-95">
-            {cat.imageUrl ? (
-              <Image
-                src={cat.imageUrl}
-                alt={cat.title}
-                width={116}
-                height={116}
-                sizes="58px"
-                className="h-[58px] w-[58px] rounded-[13px] object-cover"
-              />
-            ) : (
-              <span className="block h-[58px] w-[58px] rounded-[13px] bg-cream-100" aria-hidden />
-            )}
-          </span>
-          <span className="text-[11px] font-bold leading-4 text-ink-700">
-            {cat.title}
-          </span>
-        </button>
-      ))}
+      <div className="grid w-max grid-flow-col grid-rows-2 items-start gap-x-2.5 gap-y-3 px-4">
+        {categories.map((cat) => (
+          <button
+            key={cat.slug}
+            type="button"
+            onClick={() => push({ view: 'category', params: { slug: cat.slug } })}
+            className="flex w-[72px] flex-col items-center gap-1.5"
+            aria-label={`${cat.title} — ${cat.productCount} محصول`}
+          >
+            <span className="block rounded-2xl border border-cream-200 bg-white p-[3px] shadow-card transition-transform active:scale-95">
+              {cat.imageUrl ? (
+                <Image
+                  src={cat.imageUrl}
+                  alt={cat.title}
+                  width={116}
+                  height={116}
+                  sizes="58px"
+                  className="h-[58px] w-[58px] rounded-[13px] object-cover"
+                />
+              ) : (
+                <span className="block h-[58px] w-[58px] rounded-[13px] bg-cream-100" aria-hidden />
+              )}
+            </span>
+            <span className="line-clamp-2 w-full text-center text-[11px] font-bold leading-4 text-ink-700">
+              {cat.title}
+            </span>
+          </button>
+        ))}
+      </div>
     </nav>
   );
 }

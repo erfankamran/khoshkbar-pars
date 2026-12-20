@@ -79,12 +79,14 @@ export function CategoryChipSkeleton() {
   );
 }
 
-export function CategoryRowSkeleton({ count = 6 }: { count?: number }) {
+export function CategoryRowSkeleton({ count = 12 }: { count?: number }) {
   return (
-    <div className="no-scrollbar flex gap-2.5 overflow-x-auto px-4">
-      {Array.from({ length: count }).map((_, i) => (
-        <CategoryChipSkeleton key={i} />
-      ))}
+    <div className="no-scrollbar overflow-x-auto pb-1">
+      <div className="grid w-max grid-flow-col grid-rows-2 items-start gap-x-2.5 gap-y-3 px-4">
+        {Array.from({ length: count }).map((_, i) => (
+          <CategoryChipSkeleton key={i} />
+        ))}
+      </div>
     </div>
   );
 }
