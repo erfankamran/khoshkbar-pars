@@ -133,6 +133,7 @@ const CATEGORIES = [
   { slug: 'mixed-nuts', title: 'آجیل مخلوط', imageUrl: '/images/products/mixed-nuts-luxury.webp', description: 'ترکیب ممتاز آجیل شب یلدا و میهمانی' },
   { slug: 'seeds-kernels', title: 'تخمه و مغزها', imageUrl: '/images/products/pumpkin-seed-kernel.webp', description: 'مغز تخمه کدو، ژاپنی و آفتابگردان' },
   { slug: 'corporate-gifts', title: 'هدایای سازمانی', imageUrl: '/images/products/gift-box-premium.webp', description: 'پک‌ها و سبدهای هدیه لوکس مناسب شرکت‌ها، عید نوروز و شب یلدا' },
+  { slug: 'therapeutic-oils', title: 'روغن‌های درمانی', imageUrl: '/images/products/sweet-almond-oil.webp', description: 'روغن‌های فرابکر و کلدپرس طبیعی برای سلامتی، مراقبت از پوست و مو و مصارف سنتی' },
 ] as const;
 
 // ------------------------------------------------------------
@@ -361,6 +362,42 @@ const PRODUCTS: ProductSeed[] = [
     description: 'پک اختصاصی شب چله با طراحی سنتی ایرانی؛ ترکیب خوش‌طعم پسته خندان، بادام، فندق، گردو، توت خشک و کشمش سبز ملایر.',
     attributes: [{ k: 'مناسبت', v: 'ویژه شب یلدا' }, { k: 'محتویات', v: 'آجیل شب یلدا و خشکبار سنتی' }, { k: 'تازگی', v: 'بسته‌بندی روز ارسال' }],
   },
+  // ── روغن‌های درمانی (فرابکر و کلدپرس) ──
+  {
+    slug: 'sweet-almond-oil', title: 'روغن بادام شیرین فرابکر', category: 'therapeutic-oils',
+    basePriceKg: 1_280_000, discountPercent: 10, salesCount: 310, ratingAvg: 4.8, ratingCount: 64, isSuggested: true,
+    shortDescription: 'کلدپرس خالص از بادام شیرین ایرانی — نرم‌کننده و تقویت‌کننده پوست، مو و ماساژ',
+    description: 'روغن بادام شیرین فرابکر تهیه شده به روش پرس سرد بدون حرارت و بدون هیچ افزودنی شیمیایی؛ سرشار از ویتامین E، مناسب مراقبت روزانه از پوست خشک، ماساژ نوزاد و تقویت ساقه مو.',
+    attributes: [{ k: 'روش استخراج', v: 'پرس سرد (کلدپرس)' }, { k: 'کاربرد', v: 'پوست، مو و ماساژ' }, { k: 'خلوص', v: '۱۰۰٪ طبیعی بدون افزودنی' }],
+  },
+  {
+    slug: 'black-seed-oil', title: 'روغن سیاه‌دانه خالص کلدپرس', category: 'therapeutic-oils',
+    basePriceKg: 1_650_000, salesCount: 425, ratingAvg: 4.9, ratingCount: 92, isSuggested: true,
+    shortDescription: 'روغن سیاه‌دانه تازه و معطر — مناسب تقویت ایمنی، تسکین درد مفاصل و مراقبت مو',
+    description: 'روغن خالص سیاه‌دانه ایرانی استخراج‌شده با دستگاه پرس سرد با حفظ کامل ترکیبات مؤثره و عطر تند طبیعی؛ پرکاربرد در طب سنتی برای تسکین موضعی دردهای مفصلی، تقویت ریشه مو و افزایش انرژی.',
+    attributes: [{ k: 'روش استخراج', v: 'پرس سرد (کلدپرس)' }, { k: 'کاربرد', v: 'موضعی، مفاصل و تقویت مو' }, { k: 'خلوص', v: '۱۰۰٪ خالص و تصفیه‌نشده' }],
+  },
+  {
+    slug: 'walnut-oil', title: 'روغن گردو فرابکر تویسرکان', category: 'therapeutic-oils',
+    basePriceKg: 1_850_000, discountPercent: 8, salesCount: 240, ratingAvg: 4.7, ratingCount: 51,
+    shortDescription: 'سرشار از امگا ۳ — استخراج‌شده از مغز گردوی تازه تویسرکان',
+    description: 'روغن گردوی فرابکر با رنگ کهربایی روشن و طعم ملایم مغزی، تهیه شده از مغز گردوی مرغوب تویسرکان؛ مناسب مصارف خوراکی سرد روی سالاد، حمایت از سلامت قلب و مغز و تغذیه پوست.',
+    attributes: [{ k: 'منشأ مغز', v: 'تویسرکان، همدان' }, { k: 'روش استخراج', v: 'پرس سرد (کلدپرس)' }, { k: 'ویژگی', v: 'غنی از امگا ۳ و آنتی‌اکسیدان' }],
+  },
+  {
+    slug: 'pistachio-oil', title: 'روغن پسته فرابکر رفسنجان', category: 'therapeutic-oils',
+    basePriceKg: 2_600_000, salesCount: 195, ratingAvg: 4.9, ratingCount: 47, isSuggested: true,
+    shortDescription: 'روغن لوکس زمردین با عطر دلپذیر پسته — مناسب پوست، مو و آشپزی سالم',
+    description: 'روغن فرابکر پسته تهیه شده از مغز پسته سبز رفسنجان با رنگ سبز-طلایی طبیعی و عطر اصیل؛ آبرسان عمیق پوست و تقویت‌کننده درخشندگی مو و همچنین طعم‌دهنده‌ای خاص برای دسرها و سالادها.',
+    attributes: [{ k: 'منشأ مغز', v: 'رفسنجان، کرمان' }, { k: 'روش استخراج', v: 'پرس سرد (کلدپرس)' }, { k: 'کاربرد', v: 'پوست، مو و خوراکی سرد' }],
+  },
+  {
+    slug: 'pumpkin-seed-oil', title: 'روغن تخمه کدو خالص', category: 'therapeutic-oils',
+    basePriceKg: 1_520_000, discountPercent: 12, salesCount: 275, ratingAvg: 4.8, ratingCount: 58,
+    shortDescription: 'رنگ سبز تیره اصیل و غنی از روی و منیزیم — عالی برای سلامت مو و پروستات',
+    description: 'روغن تخمه کدو سبز کلدپرس با بافت غلیظ، رنگ سبز زمردی تیره و طعم طبیعی مغزی؛ سرشار از زینک، امگا ۶ و ویتامین‌های محلول در چربی برای تقویت رشد مو و مصرف تغذیه‌ای سرد.',
+    attributes: [{ k: 'روش استخراج', v: 'پرس سرد (کلدپرس)' }, { k: 'ترکیبات شاخص', v: 'روی (زینک) و منیزیم' }, { k: 'کاربرد', v: 'تقویت مو و تغذیه سالم' }],
+  },
 ];
 
 // واریانت‌های وزنی استاندارد — ضریب بسته‌بندی (تخفیف حجمی خودکار)
@@ -369,6 +406,13 @@ const WEIGHTS = [
   { g: 500, f: 0.52 },
   { g: 750, f: 0.77 },
   { g: 1000, f: 1.0 },
+];
+
+// بطری‌های روغن درمانی (ضریب نسبت به بطری ۵۰۰ گرمی در basePriceKg)
+const OIL_WEIGHTS = [
+  { g: 100, f: 0.25 },
+  { g: 250, f: 0.56 },
+  { g: 500, f: 1.0 },
 ];
 
 // ------------------------------------------------------------
@@ -582,8 +626,9 @@ async function main() {
       }
     }
 
-    // واریانت‌های وزنی
-    for (const w of WEIGHTS) {
+    // واریانت‌های وزنی (روغن‌های درمانی با سایز بطری ۱۰۰/۲۵۰/۵۰۰ گرمی)
+    const productWeights = p.category === 'therapeutic-oils' ? OIL_WEIGHTS : WEIGHTS;
+    for (const w of productWeights) {
       const price = roundK(p.basePriceKg * w.f);
       const compareAt =
         p.discountPercent && p.discountPercent > 0
