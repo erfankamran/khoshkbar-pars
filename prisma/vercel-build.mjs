@@ -35,9 +35,14 @@ try {
     execSync('npx --no-install tsx prisma/seed-blog.ts', { stdio: 'inherit', env: seedEnv });
   } else {
     console.log(
-      `[vercel-build] Database already populated (${productCount} products, ${userCount} users) — skipping seed.`
+      `[vercel-build] Database already populated (${productCount} products, ${userCount} users) — skipping base seed.`
     );
   }
+  console.log('[vercel-build] Checking for new catalog products (create-if-missing)...');
+  execSync('npx --no-install tsx prisma/seed-extra-products.ts', {
+    stdio: 'inherit',
+    env: { ...process.env, DATABASE_URL: dbUrl },
+  });
 } finally {
   await db.$disconnect();
 }
