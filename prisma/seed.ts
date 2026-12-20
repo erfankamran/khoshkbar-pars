@@ -134,6 +134,7 @@ const CATEGORIES = [
   { slug: 'seeds-kernels', title: 'تخمه و مغزها', imageUrl: '/images/products/pumpkin-seed-kernel.webp', description: 'مغز تخمه کدو، ژاپنی و آفتابگردان' },
   { slug: 'corporate-gifts', title: 'هدایای سازمانی', imageUrl: '/images/products/gift-box-premium.webp', description: 'پک‌ها و سبدهای هدیه لوکس مناسب شرکت‌ها، عید نوروز و شب یلدا' },
   { slug: 'therapeutic-oils', title: 'روغن‌های درمانی', imageUrl: '/images/products/sweet-almond-oil.webp', description: 'روغن‌های فرابکر و کلدپرس طبیعی برای سلامتی، مراقبت از پوست و مو و مصارف سنتی' },
+  { slug: 'edible-oils', title: 'روغن‌های خوراکی', imageUrl: '/images/products/olive-oil-extra-virgin.webp', description: 'روغن‌های خوراکی فرابکر و طبیعی مناسب آشپزی سالم، پخت‌وپز و سالاد' },
 ] as const;
 
 // ------------------------------------------------------------
@@ -398,6 +399,42 @@ const PRODUCTS: ProductSeed[] = [
     description: 'روغن تخمه کدو سبز کلدپرس با بافت غلیظ، رنگ سبز زمردی تیره و طعم طبیعی مغزی؛ سرشار از زینک، امگا ۶ و ویتامین‌های محلول در چربی برای تقویت رشد مو و مصرف تغذیه‌ای سرد.',
     attributes: [{ k: 'روش استخراج', v: 'پرس سرد (کلدپرس)' }, { k: 'ترکیبات شاخص', v: 'روی (زینک) و منیزیم' }, { k: 'کاربرد', v: 'تقویت مو و تغذیه سالم' }],
   },
+  // ── روغن‌های خوراکی (آشپزی، پخت‌وپز و سالاد) ──
+  {
+    slug: 'olive-oil-extra-virgin', title: 'روغن زیتون فرابکر رودبار', category: 'edible-oils',
+    basePriceKg: 1_450_000, discountPercent: 10, salesCount: 520, ratingAvg: 4.9, ratingCount: 112, isSuggested: true,
+    shortDescription: 'فرابکر و تصفیه‌نشده از باغ‌های رودبار — عطر اصیل برای سالاد و پخت‌وپز ملایم',
+    description: 'روغن زیتون فرابکر برداشت اول باغ‌های رودبار با اسیدیته پایین، رنگ طلایی-سبز طبیعی و عطر تازه؛ انتخابی سالم و اصیل برای سالاد، صبحانه، تفت ملایم و آشپزی مدیترانه‌ای.',
+    attributes: [{ k: 'منشأ', v: 'رودبار، گیلان' }, { k: 'روش استخراج', v: 'پرس سرد (فرابکر)' }, { k: 'کاربرد', v: 'سالاد، صبحانه و پخت ملایم' }],
+  },
+  {
+    slug: 'sesame-oil-ardekan', title: 'روغن کنجد فرابکر اردکان', category: 'edible-oils',
+    basePriceKg: 980_000, discountPercent: 8, salesCount: 460, ratingAvg: 4.8, ratingCount: 96, isSuggested: true,
+    shortDescription: 'مقاوم در برابر حرارت با طعم لطیف کنجد — عالی برای آشپزی روزانه و سرخ‌کردنی ملایم',
+    description: 'روغن کنجد طلایی تهیه شده از دانه کنجد مرغوب اردکان یزد به روش سنتی پرس سرد بدون مواد افزودنی؛ غنی از آنتی‌اکسیدان‌های طبیعی و مناسب پخت‌وپز، برنج و سالاد.',
+    attributes: [{ k: 'منشأ', v: 'اردکان، یزد' }, { k: 'روش استخراج', v: 'پرس سرد (فرابکر)' }, { k: 'کاربرد', v: 'پخت‌وپز، تفت و سالاد' }],
+  },
+  {
+    slug: 'hazelnut-oil-culinary', title: 'روغن فندق خوراکی کلدپرس', category: 'edible-oils',
+    basePriceKg: 2_200_000, salesCount: 185, ratingAvg: 4.8, ratingCount: 43,
+    shortDescription: 'عطر دلپذیر فندق برشته — گزینه‌ای خاص برای سالاد، شیرینی‌پزی و سس‌های سالم',
+    description: 'روغن خوراکی فندق فرابکر تهیه شده از مغز فندق تازه و مرغوب ایرانی؛ با نقطه دود مناسب و طعم مغزی ملایم برای پخت کیک و شیرینی سالم، سس سالاد و تزیین غذاهای گرم.',
+    attributes: [{ k: 'روش استخراج', v: 'پرس سرد (کلدپرس)' }, { k: 'طعم و عطر', v: 'فندق برشته ملایم' }, { k: 'کاربرد', v: 'سالاد، شیرینی‌پزی و آشپزی' }],
+  },
+  {
+    slug: 'canola-oil-natural', title: 'روغن کلزا تصفیه‌نشده خالص', category: 'edible-oils',
+    basePriceKg: 680_000, discountPercent: 10, salesCount: 390, ratingAvg: 4.7, ratingCount: 74,
+    shortDescription: 'سبک و کم‌چربی‌های اشباع — انتخابی اقتصادی و سالم برای آشپزی روزمره',
+    description: 'روغن کلزا خالص کلدپرس با رنگ زرد روشن، بافت سبک و طعم خنثی؛ سرشار از چربی‌های غیراشباع مفید و امگا ۳ و ۶، مناسب مصرف روزانه در پخت‌وپز و تفت غذا.',
+    attributes: [{ k: 'روش استخراج', v: 'پرس سرد طبیعی' }, { k: 'طعم', v: 'خنثی و سبک' }, { k: 'کاربرد', v: 'پخت‌وپز و مصرف روزمره' }],
+  },
+  {
+    slug: 'avocado-oil-virgin', title: 'روغن آووکادو فرابکر خوراکی', category: 'edible-oils',
+    basePriceKg: 1_950_000, salesCount: 225, ratingAvg: 4.9, ratingCount: 54, isSuggested: true,
+    shortDescription: 'نقطه دود بسیار بالا و بافت لطیف — ایده‌آل برای گریل، سرخ‌کردن سالم و سالاد',
+    description: 'روغن فرابکر آووکادو با رنگ سبز-طلایی شفاف و ارزش غذایی بالا؛ سرشار از چربی‌های تک‌غیراشباع مفید برای قلب، بسیار مقاوم در برابر حرارت بالا و مناسب رژیم‌های سالم و کتوژنیک.',
+    attributes: [{ k: 'روش استخراج', v: 'پرس سرد (فرابکر)' }, { k: 'مقاومت حرارتی', v: 'نقطه دود بالا' }, { k: 'کاربرد', v: 'گریل، پخت‌وپز و سالاد' }],
+  },
 ];
 
 // واریانت‌های وزنی استاندارد — ضریب بسته‌بندی (تخفیف حجمی خودکار)
@@ -413,6 +450,13 @@ const OIL_WEIGHTS = [
   { g: 100, f: 0.25 },
   { g: 250, f: 0.56 },
   { g: 500, f: 1.0 },
+];
+
+// بطری‌های روغن خوراکی (ضریب نسبت به بطری ۱ کیلویی در basePriceKg)
+const COOKING_OIL_WEIGHTS = [
+  { g: 250, f: 0.3 },
+  { g: 500, f: 0.56 },
+  { g: 1000, f: 1.0 },
 ];
 
 // ------------------------------------------------------------
@@ -626,8 +670,13 @@ async function main() {
       }
     }
 
-    // واریانت‌های وزنی (روغن‌های درمانی با سایز بطری ۱۰۰/۲۵۰/۵۰۰ گرمی)
-    const productWeights = p.category === 'therapeutic-oils' ? OIL_WEIGHTS : WEIGHTS;
+    // واریانت‌های وزنی (روغن‌های درمانی ۱۰۰/۲۵۰/۵۰۰، روغن‌های خوراکی ۲۵۰/۵۰۰/۱۰۰۰)
+    const productWeights =
+      p.category === 'therapeutic-oils'
+        ? OIL_WEIGHTS
+        : p.category === 'edible-oils'
+          ? COOKING_OIL_WEIGHTS
+          : WEIGHTS;
     for (const w of productWeights) {
       const price = roundK(p.basePriceKg * w.f);
       const compareAt =
