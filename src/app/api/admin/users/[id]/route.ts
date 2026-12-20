@@ -36,7 +36,14 @@ export async function PATCH(
     const { id } = await params;
     const body = userUpdateSchema.parse(await readJson(req));
     const result = await updateAdminUser(id, body, { id: admin.id });
-    await logAdminAction(req, admin, 'USER_UPDATE', { userId: id, ...body });
+    await logAdminAction(req, admin, 'USER_UPDATE', {
+      userId: id,
+      ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+      ...(body.role !== undefined ? { role: body.role } : {}),
+      ...(body.adminNote !== undefined
+        ? { adminNoteUpdated: true, adminNoteCleared: !body.adminNote?.trim() }
+        : {}),
+    });
     return ok(result);
   } catch (e) {
     return handleError(e);

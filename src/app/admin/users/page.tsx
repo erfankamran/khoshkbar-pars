@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { MapPin, RefreshCw, Search, ShieldAlert, Users, X } from 'lucide-react';
+import { Lock, MapPin, RefreshCw, Search, ShieldAlert, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { IranProvinceMap } from '@/components/admin/IranProvinceMap';
@@ -37,7 +37,9 @@ interface AdminUserRow {
   lastLoginAt: string | null;
   createdAt: string;
   avatarUrl: string | null;
-  _count: { orders: number; addresses: number };
+  hasAdminNote?: boolean;
+  adminNotePreview?: string | null;
+  _count: { orders: number; addresses: number; reviews: number };
   /** موقعیت کاربر از آدرس‌ها + snapshot سفارش‌ها — مرتب بر تکرار */
   locations: { provinces: string[]; cities: string[] };
 }
@@ -62,6 +64,7 @@ const FILTERS = [
   { key: 'blocked', label: 'مسدود' },
   { key: 'admins', label: 'مدیران' },
   { key: 'partners', label: 'همکاران' },
+  { key: 'withNote', label: 'دارای یادداشت' },
 ];
 
 /** مقدار نگه‌دارندهٔ «همه» برای Select رادیکس (مقدار خالی مجاز نیست) */
@@ -134,7 +137,7 @@ function UsersContent() {
       <PageHeader title="کاربران" desc="مدیریت دسترسی، مسدودسازی و نقش کاربران فروشگاه" />
 
       <Toolbar>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {FILTERS.map((f) => (
             <button
               key={f.key}
@@ -271,9 +274,18 @@ function UsersContent() {
                         </span>
                       )}
                       <div className="min-w-0">
-                        <p className="truncate text-[12.5px] font-black text-ink-900">
-                          {u.fullName?.trim() || 'مشتری پارس'}
-                          {isSelf && <span className="mr-1.5 text-[10px] text-brand-600">(شما)</span>}
+                        <p className="flex items-center gap-1.5 truncate text-[12.5px] font-black text-ink-900">
+                          <span className="truncate">{u.fullName?.trim() || 'مشتری پارس'}</span>
+                          {isSelf && <span className="text-[10px] text-brand-600">(شما)</span>}
+                          {u.hasAdminNote && (
+                            <span
+                              title={u.adminNotePreview ?? 'دارای یادداشت خصوصی مدیر'}
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-gold-100 px-1.5 py-0.5 text-[9px] font-black text-gold-800"
+                            >
+                              <Lock className="h-2.5 w-2.5" aria-hidden />
+                              یادداشت
+                            </span>
+                          )}
                         </p>
                         <p dir="ltr" className="text-right text-[10.5px] text-ink-400">
                           {u.phone}
@@ -300,7 +312,7 @@ function UsersContent() {
                   </div>
                   <div className="mt-2.5 flex items-center gap-2 border-t border-cream-100 pt-2.5">
                     <span className="text-[10.5px] text-ink-400">
-                      {toFaDigits(u._count.orders)} سفارش — عضویت {formatJalaliDate(u.createdAt)}
+                      {toFaDigits(u._count.orders)} سفارش · {toFaDigits(u._count.reviews)} نظر — عضویت {formatJalaliDate(u.createdAt)}
                     </span>
                     {(u.locations.provinces.length > 0 || u.locations.cities.length > 0) && (
                       <span className="flex min-w-0 items-center gap-1 text-[10.5px] font-bold text-ink-500">
@@ -371,9 +383,18 @@ function UsersContent() {
                             </span>
                           )}
                           <div className="min-w-0">
-                            <p className="truncate text-[12.5px] font-black text-ink-900">
-                              {u.fullName?.trim() || 'مشتری پارس'}
-                              {isSelf && <span className="mr-1.5 text-[10px] text-brand-600">(شما)</span>}
+                            <p className="flex items-center gap-1.5 truncate text-[12.5px] font-black text-ink-900">
+                              <span className="truncate">{u.fullName?.trim() || 'مشتری پارس'}</span>
+                              {isSelf && <span className="text-[10px] text-brand-600">(شما)</span>}
+                              {u.hasAdminNote && (
+                                <span
+                                  title={u.adminNotePreview ?? 'دارای یادداشت خصوصی مدیر'}
+                                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-gold-100 px-1.5 py-0.5 text-[9px] font-black text-gold-800"
+                                >
+                                  <Lock className="h-2.5 w-2.5" aria-hidden />
+                                  یادداشت
+                                </span>
+                              )}
                             </p>
                             <p dir="ltr" className="text-right text-[10.5px] text-ink-400">
                               {u.phone}
@@ -404,7 +425,12 @@ function UsersContent() {
                         )}
                       </td>
                       <td className="px-3 py-3 text-[12px] font-bold text-ink-700">
-                        {toFaDigits(u._count.orders)}
+                        <span>{toFaDigits(u._count.orders)}</span>
+                        {u._count.reviews > 0 && (
+                          <span className="block text-[9.5px] font-normal text-ink-400">
+                            {toFaDigits(u._count.reviews)} نظر
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-[10.5px] text-ink-400">
                         {formatJalaliDate(u.createdAt)}

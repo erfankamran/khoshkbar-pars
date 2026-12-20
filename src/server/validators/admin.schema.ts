@@ -212,7 +212,7 @@ export const reviewReplySchema = z.object({
 // ——— کاربران ———
 
 export const userListQuerySchema = paginationSchema.extend({
-  filter: z.enum(['all', 'active', 'blocked', 'admins', 'partners']).default('all'),
+  filter: z.enum(['all', 'active', 'blocked', 'admins', 'partners', 'withNote']).default('all'),
   // فیلتر جغرافیایی (درخواست کاربر) — مقادیر دقیق از dropdown داده‌های واقعی می‌آید
   province: z.string().trim().min(1).max(80).optional(),
   city: z.string().trim().min(1).max(80).optional(),
@@ -222,10 +222,15 @@ export const userUpdateSchema = z
   .object({
     isActive: z.boolean().optional(),
     role: z.enum(['USER', 'PARTNER', 'ADMIN']).optional(),
+    // یادداشت خصوصی مدیر — حداکثر ۲۰۰۰ نویسه؛ null یا رشته خالی = حذف یادداشت
+    adminNote: z.string().trim().max(2000, 'یادداشت حداکثر ۲۰۰۰ نویسه است').nullable().optional(),
   })
-  .refine((u) => u.isActive !== undefined || u.role !== undefined, {
-    message: 'حداقل یکی از فیلدهای وضعیت یا نقش الزامی است',
-  });
+  .refine(
+    (u) => u.isActive !== undefined || u.role !== undefined || u.adminNote !== undefined,
+    {
+      message: 'حداقل یکی از فیلدهای وضعیت، نقش یا یادداشت الزامی است',
+    }
+  );
 
 // ——— اطلاع‌رسانی (ارسال گروهی) ———
 

@@ -9,8 +9,11 @@ import {
   CalendarRange,
   ClipboardList,
   Crown,
+  Lock,
+  MessageSquareText,
   RefreshCw,
   ShoppingBag,
+  Star,
   TrendingUp,
   UserCheck,
   UserMinus,
@@ -131,6 +134,7 @@ function DashboardContent() {
     { icon: UserCheck, label: 'خریدار (حداقل ۱ سفارش)', value: data.customers.buyers, cls: 'bg-brand-50 text-brand-700' },
     { icon: ShoppingBag, label: 'خرید تکراری (۲+ سفارش)', value: data.customers.repeatBuyers, cls: 'bg-brand-100 text-brand-800' },
     { icon: UserPlus, label: 'مشتری جدید (۳۰ روز)', value: data.customers.newLast30, cls: 'bg-gold-100 text-gold-700' },
+    { icon: Lock, label: 'دارای یادداشت مدیر', value: data.users.withNotes, cls: 'bg-gold-50 text-gold-800' },
     { icon: UserMinus, label: 'مسدودشده', value: data.customers.blocked, cls: 'bg-red-50 text-red-600' },
   ];
 
@@ -338,8 +342,11 @@ function DashboardContent() {
                   </span>
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] font-black text-ink-900">
-                    {u.fullName?.trim() || 'مشتری پارس'}
+                  <span className="flex items-center gap-1 truncate text-[12px] font-black text-ink-900">
+                    <span className="truncate">{u.fullName?.trim() || 'مشتری پارس'}</span>
+                    {u.hasAdminNote && (
+                      <Lock className="h-3 w-3 shrink-0 text-gold-700" aria-label="دارای یادداشت خصوصی مدیر" />
+                    )}
                   </span>
                   <span dir="ltr" className="block text-right text-[10px] text-ink-400">
                     {toFaDigits(u.phone)}
@@ -542,15 +549,18 @@ function DashboardContent() {
                   </span>
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] font-black text-ink-900">
-                    {u.fullName?.trim() || 'مشتری پارس'}
+                  <span className="flex items-center gap-1 truncate text-[12px] font-black text-ink-900">
+                    <span className="truncate">{u.fullName?.trim() || 'مشتری پارس'}</span>
+                    {u.hasAdminNote && (
+                      <Lock className="h-3 w-3 shrink-0 text-gold-700" aria-label="دارای یادداشت خصوصی مدیر" />
+                    )}
                     {!u.isActive && (
-                      <span className="mr-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[8.5px] font-black text-red-600">
+                      <span className="mr-1 rounded-full bg-red-50 px-1.5 py-0.5 text-[8.5px] font-black text-red-600">
                         مسدود
                       </span>
                     )}
                     {u.role === 'ADMIN' && (
-                      <span className="mr-1.5 rounded-full bg-brand-50 px-1.5 py-0.5 text-[8.5px] font-black text-brand-700">
+                      <span className="mr-1 rounded-full bg-brand-50 px-1.5 py-0.5 text-[8.5px] font-black text-brand-700">
                         مدیر
                       </span>
                     )}
@@ -573,9 +583,93 @@ function DashboardContent() {
         )}
       </section>
 
+      {/* ——— آخرین نظرات کاربران (کلیک روی کاربر → سابقه و یادداشت خصوصی) ——— */}
+      <section
+        className="rounded-3xl border border-cream-200 bg-white p-4 shadow-card"
+        aria-label="آخرین نظرات کاربران"
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="flex items-center gap-1.5 text-[13px] font-black text-ink-900">
+            <MessageSquareText className="h-4 w-4 text-brand-600" aria-hidden />
+            آخرین نظرات کاربران
+            {data.pendingReviews > 0 && (
+              <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[9.5px] font-black text-gold-800">
+                {toFaDigits(data.pendingReviews)} در انتظار
+              </span>
+            )}
+          </h2>
+          <Link
+            href="/admin/reviews"
+            className="text-[11px] font-black text-brand-600 transition-colors hover:text-brand-700"
+          >
+            مدیریت نظرات ›
+          </Link>
+        </div>
+        {data.recentReviews.length === 0 ? (
+          <p className="py-3 text-center text-[11px] text-ink-400">هنوز نظری ثبت نشده است</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            {data.recentReviews.map((r) => (
+              <div
+                key={r.id}
+                className="flex flex-col gap-1.5 rounded-2xl border border-cream-200 bg-white p-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDetailUserId(r.userId)}
+                    className="min-w-0 text-right hover:text-brand-700"
+                  >
+                    <p className="truncate text-[12px] font-black text-ink-900 underline decoration-cream-300 underline-offset-2">
+                      {r.userName?.trim() || 'مشتری پارس'}
+                    </p>
+                    <p dir="ltr" className="text-right text-[9.5px] text-ink-400">
+                      {toFaDigits(r.userPhone)}
+                    </p>
+                  </button>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-black ${
+                      r.isApproved ? 'bg-brand-50 text-brand-700' : 'bg-gold-100 text-gold-800'
+                    }`}
+                  >
+                    {r.isApproved ? 'تأییدشده' : 'در انتظار'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: 5 }).map((_, idx) => (
+                    <Star
+                      key={idx}
+                      className={`h-3 w-3 ${
+                        idx < r.rating ? 'fill-gold-500 text-gold-500' : 'text-cream-300'
+                      }`}
+                      aria-hidden
+                    />
+                  ))}
+                  <span className="mr-1 truncate text-[10px] font-bold text-ink-500">
+                    {r.productTitle}
+                  </span>
+                </div>
+                <p className="line-clamp-2 text-[11px] leading-5 text-ink-700">
+                  {r.comment?.trim() || 'بدون متن (فقط امتیاز)'}
+                </p>
+                <div className="flex items-center justify-between pt-1 text-[9.5px] text-ink-400">
+                  <span>{formatJalaliDate(r.createdAt)}</span>
+                  <Link
+                    href={`/admin/reviews?reviewId=${encodeURIComponent(r.id)}`}
+                    className="font-bold text-brand-600 hover:underline"
+                  >
+                    {r.hasReply ? 'مشاهده پاسخ ›' : 'بررسی / پاسخ ›'}
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* دیالوگ جزئیات کاربر — مشترک با صفحه کاربران */}
       {detailUserId && (
-        <UserDetailDialog id={detailUserId} onClose={() => setDetailUserId(null)} />
+        <UserDetailDialog id={detailUserId} onClose={() => setDetailUserId(null)} onChanged={reload} />
       )}
     </div>
   );

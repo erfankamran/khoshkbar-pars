@@ -66,13 +66,28 @@ export interface AdminStatsDTO {
     avatarUrl: string | null;
     ordersCount: number;
     totalSpentToman: number;
+    hasAdminNote: boolean;
   }>;
   users: {
     total: number;
     today: number;
+    withNotes: number;
   };
   activeProducts: number;
   pendingReviews: number;
+  recentReviews: Array<{
+    id: string;
+    rating: number;
+    comment: string | null;
+    isApproved: boolean;
+    hasReply: boolean;
+    createdAt: string;
+    productTitle: string;
+    productSlug: string;
+    userId: string;
+    userName: string | null;
+    userPhone: string;
+  }>;
   topProducts: Array<{
     productId: string;
     title: string;
@@ -100,6 +115,7 @@ export interface AdminStatsDTO {
     createdAt: string;
     ordersCount: number;
     totalSpentToman: number;
+    hasAdminNote: boolean;
   }>;
   lowStock: Array<{
     productTitle: string;
@@ -170,8 +186,10 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
     usersToday,
     usersLast30,
     usersBlocked,
+    usersWithNotes,
     activeProducts,
     pendingReviews,
+    recentReviewRows,
     totalSoldAgg,
   ] = await Promise.all([
     db.order.groupBy({ by: ['status'], _count: { _all: true } }),
@@ -180,8 +198,23 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
     db.user.count({ where: { createdAt: { gte: today } } }),
     db.user.count({ where: { createdAt: { gte: month } } }),
     db.user.count({ where: { isActive: false } }),
+    db.user.count({ where: { adminNote: { not: null } } }),
     db.product.count({ where: { isActive: true } }),
     db.review.count({ where: { isApproved: false } }),
+    db.review.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 6,
+      select: {
+        id: true,
+        rating: true,
+        comment: true,
+        isApproved: true,
+        adminReply: true,
+        createdAt: true,
+        product: { select: { title: true, slug: true } },
+        user: { select: { id: true, fullName: true, phone: true } },
+      },
+    }),
     db.orderItem.aggregate({
       where: { order: { status: notCanceled } },
       _sum: { quantity: true },
@@ -256,7 +289,7 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
   const topUsers = topCustomerRows.length
     ? await db.user.findMany({
         where: { id: { in: topCustomerRows.map((r) => r.userId) } },
-        select: { id: true, fullName: true, phone: true, avatarUrl: true },
+        select: { id: true, fullName: true, phone: true, avatarUrl: true, adminNote: true },
       })
     : [];
   const topUserMap = new Map(topUsers.map((u) => [u.id, u]));
@@ -302,6 +335,7 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
       role: true,
       isActive: true,
       createdAt: true,
+      adminNote: true,
       _count: { select: { orders: true } },
     },
   });
@@ -426,10 +460,24 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
       avatarUrl: topUserMap.get(r.userId)?.avatarUrl ?? null,
       ordersCount: r._count._all,
       totalSpentToman: r._sum.totalToman ?? 0,
+      hasAdminNote: Boolean(topUserMap.get(r.userId)?.adminNote?.trim()),
     })),
-    users: { total: usersTotal, today: usersToday },
+    users: { total: usersTotal, today: usersToday, withNotes: usersWithNotes },
     activeProducts,
     pendingReviews,
+    recentReviews: recentReviewRows.map((r) => ({
+      id: r.id,
+      rating: r.rating,
+      comment: r.comment,
+      isApproved: r.isApproved,
+      hasReply: Boolean(r.adminReply?.trim()),
+      createdAt: r.createdAt.toISOString(),
+      productTitle: r.product.title,
+      productSlug: r.product.slug,
+      userId: r.user.id,
+      userName: r.user.fullName,
+      userPhone: r.user.phone,
+    })),
     topProducts: topRows.map((r) => ({
       productId: r.productId,
       title: titleMap.get(r.productId) ?? 'محصول حذف‌شده',
@@ -456,6 +504,7 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
       createdAt: u.createdAt.toISOString(),
       ordersCount: u._count.orders,
       totalSpentToman: spentMap.get(u.id) ?? 0,
+      hasAdminNote: Boolean(u.adminNote?.trim()),
     })),
     lowStock: lowStockRows.map((v) => ({
       productTitle: v.product.title,

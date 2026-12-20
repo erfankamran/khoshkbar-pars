@@ -40,6 +40,7 @@ export async function listAdminUsers(query: UserListQuery) {
     query.filter === 'blocked' ? { isActive: false } : {},
     query.filter === 'admins' ? { role: 'ADMIN' } : {},
     query.filter === 'partners' ? { role: 'PARTNER' } : {},
+    query.filter === 'withNote' ? { adminNote: { not: null } } : {},
   ];
 
   // ——— فیلتر جغرافیایی (استان/شهر): از آدرس‌های ذخیره‌شده + snapshot سفارش‌ها ———
@@ -81,7 +82,9 @@ export async function listAdminUsers(query: UserListQuery) {
         lastLoginAt: true,
         createdAt: true,
         avatarUrl: true,
-        _count: { select: { orders: true, addresses: true } },
+        adminNote: true,
+        adminNoteUpdatedAt: true,
+        _count: { select: { orders: true, addresses: true, reviews: true } },
       },
     }),
     db.user.count({ where }),
@@ -122,10 +125,14 @@ export async function listAdminUsers(query: UserListQuery) {
   }
   const sortKeys = (m: Map<string, number>) =>
     [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
-  const usersWithLocations = users.map((u) => {
+  const usersWithLocations = users.map(({ adminNote, adminNoteUpdatedAt, ...u }) => {
     const entry = locMap.get(u.id);
+    const trimmedNote = adminNote?.trim() ?? '';
     return {
       ...u,
+      hasAdminNote: trimmedNote.length > 0,
+      adminNotePreview: trimmedNote ? trimmedNote.slice(0, 120) : null,
+      adminNoteUpdatedAt,
       locations: entry
         ? { provinces: sortKeys(entry.provinces), cities: sortKeys(entry.cities) }
         : { provinces: [], cities: [] },
@@ -201,8 +208,12 @@ export async function updateAdminUser(
   });
   if (!target) throw ApiError.notFound('کاربر یافت نشد');
 
-  // ——— گارد ۱: خود ———
-  if (target.id === actor.id) {
+  const normalizedNote =
+    input.adminNote === undefined ? undefined : input.adminNote?.trim() || null;
+  const changesAccess = input.role !== undefined || input.isActive !== undefined;
+
+  // ——— گارد ۱: خود — ویرایش یادداشت مجاز است؛ تغییر نقش/مسدودسازی خود ممنوع ———
+  if (target.id === actor.id && changesAccess) {
     throw new ApiError(400, 'SELF_MODIFY', 'تغییر نقش یا وضعیت حساب خودتان مجاز نیست');
   }
 
@@ -225,12 +236,25 @@ export async function updateAdminUser(
 
   const user = await db.$transaction(async (tx) => {
     const updated = await tx.user.update({
-    where: { id },
-    data: {
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-      ...(input.role !== undefined ? { role: input.role } : {}),
-    },
-    select: { id: true, phone: true, role: true, isActive: true },
+      where: { id },
+      data: {
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.role !== undefined ? { role: input.role } : {}),
+        ...(normalizedNote !== undefined
+          ? {
+              adminNote: normalizedNote,
+              adminNoteUpdatedAt: normalizedNote ? new Date() : null,
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        phone: true,
+        role: true,
+        isActive: true,
+        adminNote: true,
+        adminNoteUpdatedAt: true,
+      },
     });
     if (input.role === 'PARTNER') {
       await tx.partnerRequest.updateMany({ where: { userId: id }, data: {
@@ -276,7 +300,9 @@ export async function getAdminUserDetail(id: string) {
       phoneVerifiedAt: true,
       lastLoginAt: true,
       createdAt: true,
-      _count: { select: { orders: true, addresses: true } },
+      adminNote: true,
+      adminNoteUpdatedAt: true,
+      _count: { select: { orders: true, addresses: true, reviews: true } },
     },
   });
   if (!user) throw ApiError.notFound('کاربر یافت نشد');
@@ -306,8 +332,8 @@ export async function getAdminUserDetail(id: string) {
     }
   }
 
-  // ——— ۱۰ سفارش اخیر + همه آدرس‌ها — Expected queries: ۴ ———
-  const [recentOrders, addresses] = await Promise.all([
+  // ——— ۱۰ سفارش اخیر + همه آدرس‌ها + نظرات + پیام‌های سفارش + درخواست همکاری ———
+  const [recentOrders, addresses, reviews, orderNoteRows, partnerRequest] = await Promise.all([
     db.order.findMany({
       where: { userId: id },
       select: {
@@ -339,8 +365,50 @@ export async function getAdminUserDetail(id: string) {
       },
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
     }),
+    db.review.findMany({
+      where: { userId: id },
+      select: {
+        id: true,
+        rating: true,
+        comment: true,
+        isApproved: true,
+        adminReply: true,
+        adminReplyAt: true,
+        createdAt: true,
+        product: { select: { id: true, slug: true, title: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+    db.order.findMany({
+      where: { userId: id, customerNote: { not: null } },
+      select: {
+        id: true,
+        code: true,
+        status: true,
+        customerNote: true,
+        adminNote: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+    db.partnerRequest.findUnique({
+      where: { userId: id },
+      select: {
+        id: true,
+        status: true,
+        businessName: true,
+        message: true,
+        reviewNote: true,
+        reviewedAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    }),
   ]);
 
+  const orderNotes = orderNoteRows.filter((o) => Boolean(o.customerNote?.trim()));
   const lastOrderAt = recentOrders[0]?.createdAt ?? null;
 
   return {
@@ -355,5 +423,8 @@ export async function getAdminUserDetail(id: string) {
     },
     recentOrders,
     addresses,
+    reviews,
+    orderNotes,
+    partnerRequest,
   };
 }
