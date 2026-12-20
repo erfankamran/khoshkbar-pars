@@ -1,14 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Banknote,
   CreditCard,
+  Eye,
+  EyeOff,
   Loader2,
   MapPin,
   PackageCheck,
   ShieldCheck,
-  Smartphone,
   Star,
   Store,
 } from 'lucide-react';
@@ -16,12 +17,11 @@ import { toast } from 'sonner';
 import { TopBar } from '@/components/shared/TopBar';
 import { EmptyState, ErrorState } from '@/components/shared/States';
 import { AddressFormSheet } from './AddressesView';
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { formatPrice, toEnDigits, toFaDigits } from '@/lib/fa';
 import { normalizePhone } from '@/lib/phone';
+import { savePasswordCredential } from '@/lib/credential-client';
 import {
   apiPost,
-  apiPut,
   ApiClientError,
   storeSessionToken,
 } from '@/lib/api-client';
@@ -66,17 +66,8 @@ const GATEWAY_LABELS: Record<string, string> = {
   ZIBAL: 'زیبال',
 };
 
-/** پاسخ درخواست کد تایید — ارسال واقعی با ملی‌پیامک یا حالت آزمایشی */
-interface OtpRequestShape {
-  resendAfterSeconds: number;
-  /** فقط حالت آزمایشی — وقتی پیامک واقعی پیکربندی نشده */
-  devCode?: string;
-  /** کد واقعاً پیامک شد؟ (ملی‌پیامک فعال) */
-  smsSent?: boolean;
-}
-
-/** پاسخ تایید کد — کاربر ساخته/ورود، نشست و سبد ادغام‌شده */
-interface OtpVerifyShape {
+/** پاسخ ورود یا ثبت‌نام — کاربر ساخته/ورود، نشست و سبد ادغام‌شده */
+interface AuthResponseShape {
   user: AuthUser;
   cart: CartDTO;
   /** توکن نشست — فال‌بک هدر در محیط بی‌کوکی (iframe بین‌سایتی) */
@@ -115,123 +106,68 @@ export function CheckoutView() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // ——— تایید شماره موبایل مهمان با کد پیامکی (درخواست کاربر) ———
-  // نام + شماره از کاربر گرفته، کد با ملی‌پیامک ارسال و سفارش با همان
-  // شماره تلفن در دیتابیس ذخیره می‌شود (کاربر با verify ساخته می‌شود)
-  const [guestStep, setGuestStep] = useState<'info' | 'code'>('info');
+  // ——— ورود / ثبت‌نام مهمان با شماره موبایل (نام کاربری) و رمز عبور ———
+  const [guestMode, setGuestMode] = useState<'register' | 'login'>('register');
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
-  const [guestCode, setGuestCode] = useState('');
+  const [guestPassword, setGuestPassword] = useState('');
+  const [showGuestPassword, setShowGuestPassword] = useState(false);
   const [guestBusy, setGuestBusy] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
-  const [resendIn, setResendIn] = useState(0);
-  const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
-  const [smsSentHint, setSmsSentHint] = useState(false);
 
-  // شمارش معکوس ارسال مجدد کد
-  useEffect(() => {
-    if (resendIn <= 0) return;
-    const t = setTimeout(() => setResendIn((v) => v - 1), 1000);
-    return () => clearTimeout(t);
-  }, [resendIn]);
-
-  const guestReady =
-    guestName.trim().length >= 2 && normalizePhone(guestPhone) !== null;
-
-  const requestGuestCode = async () => {
+  const submitGuestAuth = async () => {
     setGuestError(null);
-    const normalized = normalizePhone(guestPhone);
-    if (guestName.trim().length < 2) {
+    const ph = normalizePhone(guestPhone);
+    if (guestMode === 'register' && guestName.trim().length < 2) {
       setGuestError('نام و نام خانوادگی را وارد کنید');
       return;
     }
-    if (!normalized) {
-      setGuestError('شماره موبایل معتبر نیست — مثال: ۰۹۱۲۳۴۵۶۷۸۹');
-      return;
-    }
-    setGuestBusy(true);
-    try {
-      const data = await apiPost<OtpRequestShape>('/api/auth/otp/request', {
-        phone: normalized,
-      });
-      setGuestPhone(normalized);
-      setGuestStep('code');
-      setResendIn(data.resendAfterSeconds);
-      setDevCodeHint(data.devCode ?? null);
-      setSmsSentHint(data.smsSent === true);
-      setGuestCode('');
-    } catch (e) {
-      setGuestError(
-        e instanceof ApiClientError ? e.message : 'ارسال کد ناموفق بود'
-      );
-    } finally {
-      setGuestBusy(false);
-    }
-  };
-
-  const verifyGuestCode = async () => {
-    setGuestError(null);
-    const ph = normalizePhone(guestPhone);
-    const normalized = toEnDigits(guestCode).replace(/\s/g, '');
     if (!ph) {
-      setGuestError('شماره موبایل معتبر نیست');
+      setGuestError('شماره موبایل معتبر نیست — مثال: 09123456789');
       return;
     }
-    if (!/^\d{6}$/.test(normalized)) {
-      setGuestError('کد ۶ رقمی را کامل وارد کنید');
+    if (guestMode === 'register' && guestPassword.length < 6) {
+      setGuestError('رمز عبور باید حداقل ۶ کاراکتر باشد');
       return;
     }
+    if (guestMode === 'login' && guestPassword.length === 0) {
+      setGuestError('رمز عبور را وارد کنید');
+      return;
+    }
+
     setGuestBusy(true);
     try {
-      const data = await apiPost<OtpVerifyShape>('/api/auth/otp/verify', {
-        phone: ph,
-        code: normalized,
-      });
-      // کاربر با همان شماره تلفن ساخته/ورود می‌کند و سبد ادغام می‌شود —
-      // سفارش با همین هویت (شماره تلفن) در دیتابیس ذخیره می‌شود
-      // (منبع حقیقت = پاسخ سرور؛ الگوی همان LoginView)
+      const endpoint =
+        guestMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const payload =
+        guestMode === 'register'
+          ? { phone: ph, password: guestPassword, fullName: guestName.trim() }
+          : { phone: ph, password: guestPassword };
+      const data = await apiPost<AuthResponseShape>(endpoint, payload);
+
+      await savePasswordCredential(ph, guestPassword, data.user.fullName);
+
       useAuthStore.getState().setUser(data.user);
       useCartStore.getState().applyServerCart(data.cart);
-      // فال‌بک نشست برای محیط بی‌کوکی — api-client آن را در هدر می‌فرستد
       storeSessionToken(data.sessionToken);
-      // ثبت نام کاربر در پروفایل — پیوند نام با شماره تلفن در دیتابیس
-      const parts = guestName.trim().split(/\s+/);
-      void apiPut('/api/user/profile', {
-        firstName: parts[0],
-        ...(parts.length > 1 ? { lastName: parts.slice(1).join(' ') } : {}),
-      }).catch(() => undefined);
-      // پیش‌پرکردن گیرنده سفارش با اطلاعات تاییدشده
+
       setForm((f) => ({
         ...f,
-        receiverName: f.receiverName || guestName.trim(),
+        receiverName: f.receiverName || data.user.fullName || guestName.trim(),
         receiverPhone: f.receiverPhone || ph,
       }));
-      toast.success('شماره موبایل تایید شد — ادامه تسویه حساب');
-    } catch (e) {
-      setGuestError(
-        e instanceof ApiClientError ? e.message : 'تأیید کد ناموفق بود'
+      toast.success(
+        guestMode === 'register'
+          ? 'حساب کاربری ساخته شد — ادامه تسویه حساب'
+          : 'وارد حساب شدید — ادامه تسویه حساب'
       );
-      setGuestCode('');
-    } finally {
-      setGuestBusy(false);
-    }
-  };
-
-  const resendGuestCode = async () => {
-    if (resendIn > 0 || guestBusy) return;
-    setGuestError(null);
-    setGuestBusy(true);
-    try {
-      const data = await apiPost<OtpRequestShape>('/api/auth/otp/request', {
-        phone: guestPhone,
-      });
-      setResendIn(data.resendAfterSeconds);
-      setDevCodeHint(data.devCode ?? null);
-      setSmsSentHint(data.smsSent === true);
-      setGuestCode('');
     } catch (e) {
       setGuestError(
-        e instanceof ApiClientError ? e.message : 'ارسال مجدد ناموفق بود'
+        e instanceof ApiClientError
+          ? e.message
+          : guestMode === 'register'
+            ? 'ثبت‌نام ناموفق بود'
+            : 'ورود ناموفق بود'
       );
     } finally {
       setGuestBusy(false);
@@ -324,9 +260,7 @@ export function CheckoutView() {
     );
   }
 
-  // ——— مهمان: ثبت سفارش با نام + شماره موبایل تاییدشده با کد پیامکی ———
-  // (درخواست کاربر: به‌جای دعوت به ورود، همین‌جا نام/شماره گرفته و کد با
-  // ملی‌پیامک ارسال می‌شود؛ پس از تایید، سفارش با همان شماره ذخیره می‌شود)
+  // ——— مهمان: ثبت‌نام یا ورود با شماره موبایل (یوزرنیم) و رمز عبور ———
   if (!user) {
     return (
       <div className="min-h-full">
@@ -343,7 +277,7 @@ export function CheckoutView() {
             </p>
           </div>
 
-          {/* ——— کارت تایید شماره با کد پیامکی ——— */}
+          {/* ——— کارت ورود / ثبت‌نام با شماره موبایل و رمز عبور ——— */}
           <section className="mt-4 rounded-3xl border border-cream-200 bg-white p-5 shadow-card">
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
@@ -351,146 +285,144 @@ export function CheckoutView() {
               </span>
               <div>
                 <p className="text-[14px] font-extrabold text-ink-900">
-                  ثبت سفارش با شماره موبایل
+                  ورود یا ثبت‌نام برای ثبت سفارش
                 </p>
                 <p className="mt-0.5 text-[11px] leading-4 text-ink-500">
-                  نام، شماره موبایل و کد تایید پیامکی — بدون ثبت‌نام قبلی
+                  شماره موبایل (نام کاربری) و رمز عبور خود را وارد کنید
                 </p>
               </div>
             </div>
 
-            {guestStep === 'info' ? (
-              /* ——— مرحله ۱: نام و شماره ——— */
-              <div className="mt-4 space-y-3">
+            <div className="mt-4 grid grid-cols-2 rounded-2xl border border-cream-200 bg-cream-50 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setGuestMode('register');
+                  setGuestError(null);
+                }}
+                className={`h-9 rounded-xl text-[11.5px] font-black transition-all ${
+                  guestMode === 'register'
+                    ? 'bg-white text-brand-700 shadow-card'
+                    : 'text-ink-500'
+                }`}
+              >
+                ثبت‌نام سریع
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGuestMode('login');
+                  setGuestError(null);
+                }}
+                className={`h-9 rounded-xl text-[11.5px] font-black transition-all ${
+                  guestMode === 'login'
+                    ? 'bg-white text-brand-700 shadow-card'
+                    : 'text-ink-500'
+                }`}
+              >
+                قبلاً حساب دارم
+              </button>
+            </div>
+
+            <form
+              method="post"
+              action={guestMode === 'register' ? '/api/auth/register' : '/api/auth/login'}
+              className="mt-4 space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitGuestAuth();
+              }}
+            >
+              {guestMode === 'register' && (
                 <div>
                   <label className={labelCls} htmlFor="co-guest-name">
                     نام و نام خانوادگی *
                   </label>
                   <input
                     id="co-guest-name"
+                    name="name"
                     value={guestName}
                     onChange={(e) => setGuestName(e.target.value)}
                     className={inputCls}
                     placeholder="مثلاً علی رضایی"
                     autoComplete="name"
+                    required
                     maxLength={60}
                   />
                 </div>
-                <div>
-                  <label className={labelCls} htmlFor="co-guest-phone">
-                    شماره موبایل *
-                  </label>
+              )}
+
+              <div>
+                <label className={labelCls} htmlFor="co-guest-username">
+                  شماره موبایل (نام کاربری) *
+                </label>
+                <input
+                  id="co-guest-username"
+                  name="username"
+                  type="tel"
+                  dir="ltr"
+                  inputMode="tel"
+                  value={guestPhone}
+                  onChange={(e) => setGuestPhone(e.target.value)}
+                  className={`${inputCls} text-left font-mono`}
+                  placeholder="09123456789"
+                  autoComplete="username"
+                  required
+                  maxLength={14}
+                />
+              </div>
+
+              <div>
+                <label className={labelCls} htmlFor="co-guest-password">
+                  رمز عبور *
+                </label>
+                <div className="relative">
                   <input
-                    id="co-guest-phone"
+                    id="co-guest-password"
+                    name="password"
+                    type={showGuestPassword ? 'text' : 'password'}
                     dir="ltr"
-                    inputMode="tel"
-                    value={guestPhone}
-                    onChange={(e) => setGuestPhone(e.target.value)}
-                    className={`${inputCls} text-left font-mono`}
-                    placeholder="09123456789"
-                    autoComplete="tel"
-                    maxLength={14}
+                    value={guestPassword}
+                    onChange={(e) => setGuestPassword(e.target.value)}
+                    className={`${inputCls} pl-10 text-left font-mono`}
+                    placeholder={guestMode === 'register' ? 'حداقل ۶ کاراکتر' : '••••••••'}
+                    autoComplete={guestMode === 'register' ? 'new-password' : 'current-password'}
+                    required
+                    minLength={guestMode === 'register' ? 6 : 1}
                   />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void requestGuestCode()}
-                  disabled={guestBusy || !guestReady}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 text-[14px] font-black text-white transition-transform active:scale-[0.98] disabled:opacity-50"
-                >
-                  {guestBusy ? (
-                    <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
-                  ) : (
-                    <Smartphone className="h-5 w-5" aria-hidden />
-                  )}
-                  دریافت کد تایید پیامکی
-                </button>
-              </div>
-            ) : (
-              /* ——— مرحله ۲: کد تایید ——— */
-              <div className="mt-4 space-y-3">
-                <p className="text-center text-[12px] leading-5 text-ink-600">
-                  کد ۶ رقمی به شماره{' '}
-                  <span dir="ltr" className="font-mono font-black text-ink-900">
-                    {toFaDigits(guestPhone)}
-                  </span>{' '}
-                  ارسال شد
-                </p>
-
-                {smsSentHint && (
-                  <p className="rounded-2xl bg-brand-50 px-3 py-2 text-center text-[11px] font-bold text-brand-700">
-                    پیامک با موفقیت ارسال شد — چند لحظه صبر کنید
-                  </p>
-                )}
-                {/* حالت آزمایشی — وقتی پیامک واقعی پیکربندی نشده */}
-                {devCodeHint && !smsSentHint && (
-                  <div className="rounded-2xl border border-dashed border-gold-400 bg-gold-100/70 px-3 py-2.5 text-center text-[11px] font-black text-gold-900">
-                    حالت آزمایشی — کد تایید:{' '}
-                    <span dir="ltr">{toFaDigits(devCodeHint)}</span>
-                  </div>
-                )}
-
-                <div dir="ltr" className="flex justify-center">
-                  <InputOTP
-                    maxLength={6}
-                    value={guestCode}
-                    onChange={(v) => setGuestCode(v)}
-                    disabled={guestBusy}
-                    containerClassName="justify-center"
-                    aria-label="کد تایید ۶ رقمی"
-                  >
-                    <InputOTPGroup>
-                      <InputOTPSlot index={0} />
-                      <InputOTPSlot index={1} />
-                      <InputOTPSlot index={2} />
-                    </InputOTPGroup>
-                    <span className="mx-1 h-1 w-3 rounded-full bg-cream-200" aria-hidden />
-                    <InputOTPGroup>
-                      <InputOTPSlot index={3} />
-                      <InputOTPSlot index={4} />
-                      <InputOTPSlot index={5} />
-                    </InputOTPGroup>
-                  </InputOTP>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void verifyGuestCode()}
-                  disabled={guestBusy || guestCode.length < 6}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 text-[14px] font-black text-white transition-transform active:scale-[0.98] disabled:opacity-50"
-                >
-                  {guestBusy ? (
-                    <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
-                  ) : (
-                    <ShieldCheck className="h-5 w-5" aria-hidden />
-                  )}
-                  تایید و ادامه تسویه حساب
-                </button>
-
-                <div className="flex items-center justify-between text-[11px]">
                   <button
                     type="button"
-                    onClick={() => setGuestStep('info')}
-                    className="font-bold text-ink-500"
+                    onClick={() => setShowGuestPassword((v) => !v)}
+                    aria-label={showGuestPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'}
+                    className="absolute top-1/2 left-2.5 -translate-y-1/2 rounded-lg p-1 text-ink-400 hover:bg-cream-100 hover:text-ink-700"
                   >
-                    اصلاح شماره
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void resendGuestCode()}
-                    disabled={resendIn > 0 || guestBusy}
-                    className="font-black text-brand-600 disabled:text-ink-300"
-                  >
-                    {resendIn > 0
-                      ? `${`ارسال مجدد کد`} (${toFaDigits(resendIn)} ثانیه)`
-                      : 'ارسال مجدد کد'}
+                    {showGuestPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden />
+                    )}
                   </button>
                 </div>
               </div>
-            )}
+
+              <button
+                type="submit"
+                disabled={guestBusy}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 text-[14px] font-black text-white transition-transform active:scale-[0.98] disabled:opacity-50"
+              >
+                {guestBusy ? (
+                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+                ) : (
+                  <ShieldCheck className="h-5 w-5" aria-hidden />
+                )}
+                {guestMode === 'register'
+                  ? 'ثبت‌نام و ادامه تسویه حساب'
+                  : 'ورود و ادامه تسویه حساب'}
+              </button>
+            </form>
 
             {guestError && (
-              <p className="mt-3 rounded-2xl bg-red-50 px-3.5 py-2.5 text-[11.5px] font-bold text-red-600">
+              <p role="alert" className="mt-3 rounded-2xl bg-red-50 px-3.5 py-2.5 text-[11.5px] font-bold text-red-600">
                 {guestError}
               </p>
             )}
@@ -498,8 +430,7 @@ export function CheckoutView() {
 
           <p className="mt-4 flex items-start gap-1.5 px-1 text-[10.5px] leading-5 text-ink-400">
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-500" aria-hidden />
-            پس از تایید شماره، فرم آدرس و پرداخت باز می‌شود و سفارش با همین
-            شماره موبایل در سیستم ذخیره می‌گردد — سبد خرید شما حفظ می‌شود.
+            پس از ورود، فرم آدرس و پرداخت باز می‌شود و سفارش با همین شماره موبایل در سیستم ذخیره می‌گردد — سبد خرید شما حفظ می‌شود.
           </p>
         </div>
       </div>

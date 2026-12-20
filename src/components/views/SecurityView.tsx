@@ -93,7 +93,7 @@ export function SecurityView() {
   const deletePasskey = async (id: string) => {
     try {
       await apiDelete(`/api/user/passkeys/${id}`);
-      toast.success('روش ورود حذف شد — ورود با کد پیامکی همچنان فعال است');
+      toast.success('روش ورود حذف شد — ورود با شماره موبایل و رمز عبور همچنان فعال است');
       reloadPasskeys();
     } catch (e) {
       toast.error(e instanceof ApiClientError ? e.message : 'حذف ناموفق بود');
@@ -170,7 +170,7 @@ export function SecurityView() {
               description={
                 passkeySupported
                   ? 'برای ورود سریع با اثر انگشت یا PIN، یک Passkey ذخیره کنید'
-                  : 'مرورگر این دستگاه از Passkey پشتیبانی نمی‌کند — ورود با کد پیامکی فعال است'
+                  : 'مرورگر این دستگاه از Passkey پشتیبانی نمی‌کند — ورود با شماره موبایل و رمز عبور فعال است'
               }
             />
           ) : (
@@ -218,7 +218,7 @@ export function SecurityView() {
                           <AlertDialogDescription className="text-right">
                             {passkeys.length > 1
                               ? `کلید «${p.deviceName ?? 'دستگاه'}» حذف شود؟`
-                              : 'این تنها کلید ذخیره‌شده شماست. پس از حذف، ورود با کد پیامکی (OTP) همچنان فعال می‌ماند — حساب قفل نمی‌شود.'}
+                              : 'این تنها کلید ذخیره‌شده شماست. پس از حذف، ورود با شماره موبایل و رمز عبور همچنان فعال می‌ماند — حساب قفل نمی‌شود.'}
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter className="flex-row-reverse gap-2">
@@ -312,8 +312,8 @@ export function SecurityView() {
         <section className="mt-6 rounded-2xl border border-dashed border-cream-200 bg-cream-50 px-4 py-3">
           <p className="text-[11px] font-bold text-ink-600">بازیابی دسترسی</p>
           <p className="mt-1 text-[10.5px] leading-5 text-ink-400">
-            اگر Passkey در دسترس نبود، همیشه می‌توانید با شماره موبایل و کد
-            پیامکی وارد شوید و از همین صفحه کلید جدید ثبت کنید. تغییرات حساس
+            اگر Passkey در دسترس نبود، همیشه می‌توانید با شماره موبایل و رمز
+            عبور وارد شوید و از همین صفحه کلید جدید ثبت کنید. تغییرات حساس
             حساب (افزودن/حذف کلید، ابطال نشست، تغییر ایمیل) در لاگ امنیتی ثبت
             می‌شود.
           </p>

@@ -184,7 +184,7 @@ export function AccountView() {
       <InstallAppCard />
 
       <p className="mt-6 text-center text-[11px] leading-5 text-ink-400">
-        فروشگاه پارس — ورود امن با شماره موبایل (کد یک‌بارمصرف)
+        فروشگاه پارس — ورود امن با شماره موبایل و رمز عبور
         <br />
         نشست شما در کوکی رمزنگاری‌شده HttpOnly نگه‌داری می‌شود
       </p>

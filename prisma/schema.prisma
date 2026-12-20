@@ -35,6 +35,8 @@ model User {
   email       String?
   // تصویر پروفایل — آپلود از /api/user/profile/avatar → /api/media/...
   avatarUrl   String?
+  // هش رمز عبور (scrypt با salt تصادفی) — فقط سمت سرور، هرگز در API برگردانده نمی‌شود
+  passwordHash String?
   // زمان تأیید شماره با OTP موفق — مبنای «شماره احرازشده»
   phoneVerifiedAt DateTime?
   // USER | PARTNER | ADMIN

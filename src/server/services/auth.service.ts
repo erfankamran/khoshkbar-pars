@@ -10,11 +10,18 @@ import {
   requestIp,
   sha256,
 } from '@/server/lib/auth';
+import { hashPassword, safeEqualString, verifyPassword } from '@/server/lib/password';
 import { mergeGuestCart, resolveDeviceId } from '@/server/services/cart.service';
 import { sendOtpSms, isSmsConfigured } from '@/server/services/sms.service';
 import { randomNutAvatarUrl } from '@/lib/avatars';
 import { BRAND } from '@/lib/config';
-import type { OtpRequestInput, OtpVerifyInput } from '@/server/validators/auth.schema';
+import type {
+  AdminSetupInput,
+  OtpRequestInput,
+  OtpVerifyInput,
+  PasswordLoginInput,
+  PasswordRegisterInput,
+} from '@/server/validators/auth.schema';
 
 /**
  * سرویس احراز هویت OTP (فاز ۹ — ورود بدون رمز، بخش ۱۴ مشخصات)
@@ -399,7 +406,7 @@ export async function createUserSession(
     /** اولین ورود موفق شماره → زمان تأیید شماره ثبت شود */
     stampPhoneVerified?: boolean;
     /** روش ورود برای لاگ امنیتی */
-    method?: 'otp' | 'passkey';
+    method?: 'otp' | 'passkey' | 'password';
   }
 ): Promise<OtpVerifyResult> {
   const { now, ip, userAgent } = opts;
@@ -485,4 +492,280 @@ export async function logout(req: NextRequest): Promise<string | null> {
     data: { revokedAt: new Date() },
   });
   return session.userId;
+}
+
+// ------------------------------------------------------------
+// احراز هویت با شماره موبایل (یوزرنیم) و رمز عبور
+// ------------------------------------------------------------
+
+const PASSWORD_FAIL_WINDOW_MS = 15 * 60 * 1000;
+const PASSWORD_MAX_FAILS_PER_WINDOW = 10;
+
+async function assertPasswordLoginRateLimit(phone: string, ip: string): Promise<void> {
+  const since = new Date(Date.now() - PASSWORD_FAIL_WINDOW_MS);
+  const fails = await db.securityLog.count({
+    where: {
+      event: 'PASSWORD_LOGIN_FAIL',
+      createdAt: { gte: since },
+      OR: [{ phone }, { ip }],
+    },
+  });
+  if (fails >= PASSWORD_MAX_FAILS_PER_WINDOW) {
+    throw new ApiError(
+      429,
+      'PASSWORD_RATE_LIMIT',
+      'تعداد تلاش‌های ناموفق بیش از حد مجاز است — ۱۵ دقیقه دیگر دوباره تلاش کنید'
+    );
+  }
+}
+
+/**
+ * POST /api/auth/login — ورود با شماره موبایل (نام کاربری) و رمز عبور
+ */
+export async function loginWithPassword(
+  input: PasswordLoginInput,
+  req: NextRequest
+): Promise<OtpVerifyResult> {
+  const now = new Date();
+  const ip = requestIp(req);
+  const userAgent = req.headers.get('user-agent') ?? undefined;
+
+  await assertPasswordLoginRateLimit(input.phone, ip);
+
+  const user = await db.user.findUnique({
+    where: { phone: input.phone },
+    select: {
+      id: true,
+      phone: true,
+      fullName: true,
+      role: true,
+      isActive: true,
+      avatarUrl: true,
+      passwordHash: true,
+    },
+  });
+
+  const envAdminPass = process.env.ADMIN_PASSWORD?.trim();
+  let passwordOk = false;
+
+  if (user && user.role === 'ADMIN' && envAdminPass) {
+    // مقدار محیطی ADMIN_PASSWORD همیشه بر رمز ذخیره‌شده ادمین اولویت دارد
+    passwordOk = safeEqualString(input.password, envAdminPass);
+  } else if (user && user.passwordHash) {
+    passwordOk = await verifyPassword(input.password, user.passwordHash);
+  } else {
+    // اجرای ساختگی برای جلوگیری از نشت وجود کاربر از روی زمان پاسخ
+    await verifyPassword(
+      input.password,
+      'scrypt$00000000000000000000000000000000$00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+    );
+  }
+
+  if (!user || !passwordOk) {
+    await securityLog('PASSWORD_LOGIN_FAIL', {
+      phone: input.phone,
+      ip,
+      meta: JSON.stringify({ reason: !user ? 'not_found' : !user.passwordHash ? 'no_password' : 'mismatch' }),
+    }).catch(() => undefined);
+    throw new ApiError(401, 'INVALID_CREDENTIALS', 'شماره موبایل یا رمز عبور اشتباه است');
+  }
+
+  if (!user.isActive) {
+    throw new ApiError(
+      403,
+      'ACCOUNT_DISABLED',
+      'حساب شما غیرفعال است — با پشتیبانی تماس بگیرید'
+    );
+  }
+
+  await db.user
+    .update({ where: { id: user.id }, data: { lastLoginAt: now } })
+    .catch(() => undefined);
+
+  return createUserSession(
+    {
+      id: user.id,
+      phone: user.phone,
+      fullName: user.fullName,
+      role: user.role,
+      isActive: user.isActive,
+      avatarUrl: user.avatarUrl,
+    },
+    req,
+    { now, ip, userAgent, method: 'password' }
+  );
+}
+
+/**
+ * POST /api/auth/register — ثبت‌نام جدید با شماره موبایل (یوزرنیم) و رمز عبور
+ */
+export async function registerWithPassword(
+  input: PasswordRegisterInput,
+  req: NextRequest
+): Promise<OtpVerifyResult> {
+  const now = new Date();
+  const ip = requestIp(req);
+  const userAgent = req.headers.get('user-agent') ?? undefined;
+
+  const existing = await db.user.findUnique({
+    where: { phone: input.phone },
+    select: { id: true, role: true },
+  });
+  if (existing) {
+    if (existing.role === 'ADMIN') {
+      throw new ApiError(
+        403,
+        'ADMIN_PHONE_RESERVED',
+        'این شماره مربوط به مدیریت است؛ از صفحه ورود مدیر استفاده کنید'
+      );
+    }
+    throw new ApiError(
+      409,
+      'ACCOUNT_EXISTS',
+      'این شماره موبایل قبلاً ثبت شده است — از تب «ورود» وارد شوید'
+    );
+  }
+
+  const trimmedName = (input.fullName ?? '').trim();
+  const parts = trimmedName ? trimmedName.split(/\s+/) : [];
+  const firstName = parts[0] ?? null;
+  const lastName = parts.length > 1 ? parts.slice(1).join(' ') : null;
+  const passwordHash = await hashPassword(input.password);
+
+  const user = await db.user.create({
+    data: {
+      phone: input.phone,
+      passwordHash,
+      firstName,
+      lastName,
+      fullName: trimmedName || null,
+      role: 'USER',
+      isActive: true,
+      lastLoginAt: now,
+      avatarUrl: randomNutAvatarUrl(),
+    },
+    select: {
+      id: true,
+      phone: true,
+      fullName: true,
+      role: true,
+      isActive: true,
+      avatarUrl: true,
+    },
+  });
+
+  await securityLog('REGISTER', {
+    userId: user.id,
+    phone: user.phone,
+    ip,
+    meta: JSON.stringify({ method: 'password' }),
+  }).catch(() => undefined);
+
+  return createUserSession(user, req, { now, ip, userAgent, method: 'password' });
+}
+
+/**
+ * GET /api/auth/admin-setup — بررسی نیاز به تنظیم اولیه رمز مدیر
+ * فقط زمانی true است که ADMIN_PASSWORD در محیط تنظیم نشده و هیچ ادمینی هنوز رمز نداشته باشد.
+ */
+export async function getAdminSetupStatus(): Promise<{
+  needsSetup: boolean;
+}> {
+  if (process.env.ADMIN_PASSWORD?.trim()) {
+    return { needsSetup: false };
+  }
+  const adminsWithPassword = await db.user.count({
+    where: { role: 'ADMIN', isActive: true, passwordHash: { not: null } },
+  });
+  if (adminsWithPassword > 0) {
+    return { needsSetup: false };
+  }
+  const admin = await db.user.findFirst({
+    where: { role: 'ADMIN', isActive: true, passwordHash: null },
+    select: { id: true },
+  });
+  return { needsSetup: Boolean(admin) };
+}
+
+/**
+ * POST /api/auth/admin-setup — تنظیم یک‌بارمصرف و اتمیک رمز اولیه حساب مدیر
+ */
+export async function claimAdminPassword(
+  input: AdminSetupInput,
+  req: NextRequest
+): Promise<OtpVerifyResult> {
+  if (process.env.ADMIN_PASSWORD?.trim()) {
+    throw new ApiError(
+      403,
+      'SETUP_LOCKED',
+      'رمز مدیر از تنظیمات سرور مدیریت می‌شود'
+    );
+  }
+
+  const now = new Date();
+  const ip = requestIp(req);
+  const userAgent = req.headers.get('user-agent') ?? undefined;
+  const passwordHash = await hashPassword(input.password);
+
+  const claimedAdmin = await db.$transaction(async (tx) => {
+    const alreadyConfigured = await tx.user.count({
+      where: { role: 'ADMIN', isActive: true, passwordHash: { not: null } },
+    });
+    if (alreadyConfigured > 0) {
+      throw new ApiError(
+        403,
+        'SETUP_LOCKED',
+        'رمز اولیه مدیر قبلاً تنظیم شده است'
+      );
+    }
+
+    const admin = await tx.user.findUnique({
+      where: { phone: input.phone },
+      select: {
+        id: true,
+        phone: true,
+        fullName: true,
+        role: true,
+        isActive: true,
+        avatarUrl: true,
+        passwordHash: true,
+      },
+    });
+    if (!admin || admin.role !== 'ADMIN' || !admin.isActive || admin.passwordHash) {
+      throw new ApiError(
+        403,
+        'SETUP_FORBIDDEN',
+        'شماره موبایل مدیر معتبر نیست یا قبلاً رمز عبور دارد'
+      );
+    }
+
+    const res = await tx.user.updateMany({
+      where: { id: admin.id, role: 'ADMIN', isActive: true, passwordHash: null },
+      data: { passwordHash, lastLoginAt: now },
+    });
+    if (res.count !== 1) {
+      throw new ApiError(403, 'SETUP_LOCKED', 'رمز اولیه مدیر قبلاً تنظیم شده است');
+    }
+
+    return admin;
+  });
+
+  await securityLog('ADMIN_PASSWORD_SETUP', {
+    userId: claimedAdmin.id,
+    phone: claimedAdmin.phone,
+    ip,
+  }).catch(() => undefined);
+
+  return createUserSession(
+    {
+      id: claimedAdmin.id,
+      phone: claimedAdmin.phone,
+      fullName: claimedAdmin.fullName,
+      role: claimedAdmin.role,
+      isActive: claimedAdmin.isActive,
+      avatarUrl: claimedAdmin.avatarUrl,
+    },
+    req,
+    { now, ip, userAgent, method: 'password' }
+  );
 }

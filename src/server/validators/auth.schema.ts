@@ -47,3 +47,37 @@ export const otpVerifySchema = z.object({
   code: otpCodeSchema,
 });
 export type OtpVerifyInput = z.infer<typeof otpVerifySchema>;
+
+/** رمز عبور برای ثبت‌نام/تنظیم — حداقل ۶ و حداکثر ۱۲۸ کاراکتر (بدون trim تا فاصله عمدی حفظ شود) */
+export const passwordSchema = z
+  .string()
+  .min(6, 'رمز عبور حداقل ۶ کاراکتر باشد')
+  .max(128, 'رمز عبور حداکثر ۱۲۸ کاراکتر باشد');
+
+/** POST /api/auth/login — ورود با شماره موبایل (یوزرنیم) و رمز عبور */
+export const passwordLoginSchema = z.object({
+  phone: phoneSchema,
+  password: z.string().min(1, 'رمز عبور را وارد کنید').max(128),
+});
+export type PasswordLoginInput = z.infer<typeof passwordLoginSchema>;
+
+/** POST /api/auth/register — ثبت‌نام با شماره موبایل و رمز عبور */
+export const passwordRegisterSchema = z.object({
+  phone: phoneSchema,
+  password: passwordSchema,
+  fullName: z
+    .string()
+    .trim()
+    .min(2, 'نام و نام خانوادگی حداقل ۲ کاراکتر')
+    .max(60, 'نام و نام خانوادگی حداکثر ۶۰ کاراکتر')
+    .optional()
+    .or(z.literal('')),
+});
+export type PasswordRegisterInput = z.infer<typeof passwordRegisterSchema>;
+
+/** POST /api/auth/admin-setup — تنظیم اولیه رمز عبور حساب مدیر (فقط یک بار) */
+export const adminSetupSchema = z.object({
+  phone: phoneSchema,
+  password: passwordSchema,
+});
+export type AdminSetupInput = z.infer<typeof adminSetupSchema>;
