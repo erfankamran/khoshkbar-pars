@@ -81,3 +81,16 @@ export const adminSetupSchema = z.object({
   password: passwordSchema,
 });
 export type AdminSetupInput = z.infer<typeof adminSetupSchema>;
+
+/** POST /api/auth/change-password — تغییر رمز عبور کاربر واردشده */
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'رمز عبور فعلی را وارد کنید').max(128).optional().or(z.literal('')),
+  newPassword: passwordSchema,
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+/** POST /api/admin/users/[id]/reset-password — تنظیم مجدد رمز عبور کاربر توسط مدیر */
+export const adminResetPasswordSchema = z.object({
+  newPassword: passwordSchema,
+});
+export type AdminResetPasswordInput = z.infer<typeof adminResetPasswordSchema>;

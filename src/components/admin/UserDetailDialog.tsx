@@ -5,11 +5,15 @@ import Link from 'next/link';
 import {
   Briefcase,
   CalendarClock,
+  ChevronDown,
   ExternalLink,
+  KeyRound,
   Loader2,
   Lock,
   MapPin,
+  Maximize2,
   MessageSquareText,
+  Minimize2,
   Save,
   ShieldAlert,
   ShoppingCart,
@@ -20,7 +24,7 @@ import {
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Pill, mutationError, ORDER_STATUS_LABELS, ORDER_STATUS_TONES } from '@/components/admin/kit';
-import { apiGet, apiPatch } from '@/lib/api-client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api-client';
 import { formatPrice, toFaDigits } from '@/lib/fa';
 import { formatJalaliDate } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
@@ -107,6 +111,15 @@ export interface UserDetailData {
     createdAt: string;
     updatedAt: string;
   } | null;
+  contactMessages?: Array<{
+    id: string;
+    subject: string;
+    message: string;
+    status: string;
+    adminReply: string | null;
+    repliedAt: string | null;
+    createdAt: string;
+  }>;
 }
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -145,6 +158,11 @@ export function UserDetailDialog({
   const [noteInput, setNoteInput] = useState('');
   const [savingNote, setSavingNote] = useState(false);
   const [historyTab, setHistoryTab] = useState<'reviews' | 'messages'>('reviews');
+  const [expanded, setExpanded] = useState(false);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [resettingPass, setResettingPass] = useState(false);
 
   const load = async (notifyParent = false) => {
     setError(null);
@@ -159,9 +177,38 @@ export function UserDetailDialog({
   };
 
   useEffect(() => {
+    setExpanded(false);
     void load(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  const loadMoreOrders = async () => {
+    if (!data || loadingMoreOrders) return;
+    setLoadingMoreOrders(true);
+    try {
+      const res = await apiGet<{
+        orders: UserDetailData['recentOrders'];
+        total: number;
+      }>(`/api/admin/users/${id}/orders?skip=${data.recentOrders.length}&take=10`);
+      setData((prev) => {
+        if (!prev) return prev;
+        const existingIds = new Set(prev.recentOrders.map((o) => o.id));
+        const nextOrders = res.orders.filter((o) => !existingIds.has(o.id));
+        return {
+          ...prev,
+          user: {
+            ...prev.user,
+            _count: { ...prev.user._count, orders: res.total },
+          },
+          recentOrders: [...prev.recentOrders, ...nextOrders],
+        };
+      });
+    } catch (e) {
+      toast.error(mutationError(e));
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  };
 
   const saveNote = async (value: string | null) => {
     if (!data) return;
@@ -230,7 +277,26 @@ export function UserDetailDialog({
     );
   }
 
+  const resetUserPassword = async () => {
+    if (newPassword.length < 6) {
+      toast.error('رمز عبور جدید باید حداقل ۶ کاراکتر باشد');
+      return;
+    }
+    setResettingPass(true);
+    try {
+      await apiPost(`/api/admin/users/${id}/reset-password`, { newPassword });
+      setNewPassword('');
+      setResetOpen(false);
+      toast.success('رمز عبور جدید ثبت شد و همه نشست‌های کاربر باطل شدند');
+    } catch (e) {
+      toast.error(mutationError(e));
+    } finally {
+      setResettingPass(false);
+    }
+  };
+
   const { user, stats, recentOrders, addresses, reviews, orderNotes, partnerRequest } = data;
+  const contactMessages = data.contactMessages ?? [];
   const displayName =
     [user.firstName, user.lastName].filter(Boolean).join(' ').trim() ||
     user.fullName?.trim() ||
@@ -238,14 +304,53 @@ export function UserDetailDialog({
 
   const savedNote = user.adminNote ?? '';
   const isNoteDirty = noteInput.trim() !== savedNote.trim();
-  const messagesCount = orderNotes.length + (partnerRequest ? 1 : 0);
+  const messagesCount = orderNotes.length + contactMessages.length + (partnerRequest ? 1 : 0);
+  const remainingOrders = Math.max(0, user._count.orders - recentOrders.length);
+  const allUserOrdersHref = `/admin/orders?q=${encodeURIComponent(user.phone)}`;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent dir="rtl" className="max-h-[88vh] max-w-lg overflow-y-auto">
-        <DialogHeader>
+      <DialogContent
+        dir="rtl"
+        className={cn(
+          'max-h-[90vh] overflow-y-auto transition-all duration-200',
+          expanded ? 'sm:max-w-4xl' : 'sm:max-w-lg'
+        )}
+      >
+        <DialogHeader className="flex flex-row items-center justify-between gap-2 pl-7">
           <DialogTitle className="text-right">جزئیات کاربر</DialogTitle>
+          <div className="flex items-center gap-1.5">
+            <Link
+              href={allUserOrdersHref}
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-50 px-2.5 text-[10.5px] font-black text-brand-700 transition-colors hover:bg-brand-100"
+            >
+              <ShoppingCart className="h-3 w-3" aria-hidden />
+              سفارش‌ها
+            </Link>
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-cream-100 px-2.5 text-[10.5px] font-black text-ink-700 transition-colors hover:bg-cream-200"
+              aria-label={expanded ? 'بازگشت به نمایش عادی' : 'نمایش بیشتر و گسترده‌تر'}
+            >
+              {expanded ? (
+                <>
+                  <Minimize2 className="h-3 w-3" aria-hidden />
+                  حالت عادی
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3 w-3" aria-hidden />
+                  نمایش بیشتر
+                </>
+              )}
+            </button>
+          </div>
         </DialogHeader>
+
+        <div className={cn(expanded ? 'grid grid-cols-1 gap-4 md:grid-cols-12' : 'space-y-4')}>
+          {/* ——— ستون راست (پروفایل، آمار، یادداشت خصوصی، مسدودسازی) ——— */}
+          <div className={cn('space-y-4', expanded && 'md:col-span-5')}>
 
         {/* ——— پروفایل ——— */}
         <div className="flex items-center gap-3 rounded-2xl border border-cream-200 bg-cream-50/60 p-3">
@@ -382,6 +487,103 @@ export function UserDetailDialog({
           </div>
         </div>
 
+        {/* ——— مسدودسازی سریع (در حالت عادی در انتهای دیالوگ و در حالت گسترده زیر آمار) ——— */}
+        {expanded && user.role !== 'ADMIN' && (
+          <button
+            type="button"
+            onClick={() => void toggleActive()}
+            disabled={busy}
+            className={cn(
+              'flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-black transition-colors',
+              user.isActive
+                ? 'bg-red-50 text-red-600 hover:bg-red-100'
+                : 'bg-brand-600 text-white hover:bg-brand-700',
+              busy && 'opacity-60'
+            )}
+          >
+            {busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            ) : (
+              <ShieldAlert className="h-3.5 w-3.5" aria-hidden />
+            )}
+            {user.isActive ? 'مسدودسازی کاربر (با ابطال نشست‌ها)' : 'فعال‌سازی کاربر'}
+          </button>
+        )}
+          </div>
+
+          {/* ——— ستون چپ (سفارش‌ها، سوابق نظرات/پیام‌ها، آدرس‌ها) ——— */}
+          <div className={cn('space-y-4', expanded && 'md:col-span-7')}>
+        {/* ——— سفارش‌های اخیر (در حالت گسترده در بالای ستون سفارش‌ها نمایش داده می‌شود) ——— */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-[11.5px] font-black text-ink-800">
+              <ShoppingCart className="h-3.5 w-3.5 text-brand-600" aria-hidden />
+              سفارش‌های کاربر
+              <span className="text-[9.5px] font-bold text-ink-300">
+                ({toFaDigits(recentOrders.length)} از {toFaDigits(user._count.orders)})
+              </span>
+            </p>
+            {user._count.orders > 0 && (
+              <Link
+                href={allUserOrdersHref}
+                className="text-[10.5px] font-black text-brand-600 hover:underline"
+              >
+                مشاهده همه در صفحه سفارش‌ها ›
+              </Link>
+            )}
+          </div>
+          {recentOrders.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-cream-300 bg-white px-3 py-3 text-center text-[10.5px] text-ink-300">
+              این کاربر هنوز سفارشی ثبت نکرده است
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {recentOrders.map((o) => (
+                <Link
+                  key={o.id}
+                  href={`/admin/orders/${o.id}`}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-cream-200 bg-white px-2.5 py-2 transition-colors hover:border-brand-300 hover:bg-cream-50/60"
+                >
+                  <div className="min-w-0">
+                    <p dir="ltr" className="text-right font-mono text-[10.5px] font-black text-ink-800">
+                      {o.code}
+                    </p>
+                    <p className="text-[9px] text-ink-400">
+                      {formatJalaliDate(o.createdAt)} — {toFaDigits(o._count.items)} قلم
+                      {o.paymentMethod && (
+                        <span className="mr-1">
+                          — {PAYMENT_LABELS[o.paymentStatus] ?? o.paymentStatus}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="text-[11px] font-black text-ink-800">{formatPrice(o.totalToman)}</span>
+                    <Pill tone={ORDER_STATUS_TONES[o.status] ?? 'ink'}>
+                      {ORDER_STATUS_LABELS[o.status] ?? o.status}
+                    </Pill>
+                  </div>
+                </Link>
+              ))}
+              {remainingOrders > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void loadMoreOrders()}
+                  disabled={loadingMoreOrders}
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-brand-200 bg-brand-50/50 text-[11px] font-black text-brand-700 transition-colors hover:bg-brand-50 disabled:opacity-60"
+                >
+                  {loadingMoreOrders ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                  )}
+                  نمایش بیشتر ({toFaDigits(remainingOrders)} سفارش باقی‌مانده)
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* ——— سوابق نظرات و پیام‌های کاربر ——— */}
         <div>
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -513,6 +715,26 @@ export function UserDetailDialog({
                   </p>
                 </div>
               )}
+              {contactMessages.map((cm) => (
+                <div key={cm.id} className="rounded-xl border border-brand-200 bg-brand-50/30 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Link
+                      href="/admin/messages"
+                      className="text-[11px] font-black text-brand-900 hover:underline"
+                    >
+                      پیام تماس: {cm.subject}
+                    </Link>
+                    <span className="text-[9.5px] text-ink-400">{formatJalaliDate(cm.createdAt)}</span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-5 text-ink-700">{cm.message}</p>
+                  {cm.adminReply && (
+                    <p className="mt-1 rounded-lg bg-white px-2 py-1 text-[10px] text-brand-900">
+                      <span className="font-black">پاسخ مدیریت: </span>
+                      {cm.adminReply}
+                    </p>
+                  )}
+                </div>
+              ))}
               {orderNotes.map((o) => (
                 <div key={o.id} className="rounded-xl border border-cream-200 bg-white p-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -548,52 +770,6 @@ export function UserDetailDialog({
           )}
         </div>
 
-        {/* ——— سفارش‌های اخیر ——— */}
-        <div>
-          <p className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-black text-ink-800">
-            <ShoppingCart className="h-3.5 w-3.5 text-brand-600" aria-hidden />
-            سفارش‌های اخیر
-            <span className="text-[9.5px] font-bold text-ink-300">
-              ({toFaDigits(recentOrders.length)} از {toFaDigits(user._count.orders)})
-            </span>
-          </p>
-          {recentOrders.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-cream-300 bg-white px-3 py-3 text-center text-[10.5px] text-ink-300">
-              این کاربر هنوز سفارشی ثبت نکرده است
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {recentOrders.map((o) => (
-                <Link
-                  key={o.id}
-                  href={`/admin/orders/${o.id}`}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-cream-200 bg-white px-2.5 py-2 transition-colors hover:border-brand-300 hover:bg-cream-50/60"
-                >
-                  <div className="min-w-0">
-                    <p dir="ltr" className="text-right font-mono text-[10.5px] font-black text-ink-800">
-                      {o.code}
-                    </p>
-                    <p className="text-[9px] text-ink-400">
-                      {formatJalaliDate(o.createdAt)} — {toFaDigits(o._count.items)} قلم
-                      {o.paymentMethod && (
-                        <span className="mr-1">
-                          — {PAYMENT_LABELS[o.paymentStatus] ?? o.paymentStatus}
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <span className="text-[11px] font-black text-ink-800">{formatPrice(o.totalToman)}</span>
-                    <Pill tone={ORDER_STATUS_TONES[o.status] ?? 'ink'}>
-                      {ORDER_STATUS_LABELS[o.status] ?? o.status}
-                    </Pill>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </div>
-
         {/* ——— آدرس‌ها ——— */}
         {addresses.length > 0 && (
           <div>
@@ -619,28 +795,75 @@ export function UserDetailDialog({
             </div>
           </div>
         )}
+          </div>
+        </div>
 
-        {/* ——— مسدودسازی سریع ——— */}
+        {/* ——— بازنشانی رمز عبور و مسدودسازی سریع ——— */}
         {user.role !== 'ADMIN' && (
-          <button
-            type="button"
-            onClick={() => void toggleActive()}
-            disabled={busy}
-            className={cn(
-              'flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-black transition-colors',
-              user.isActive
-                ? 'bg-red-50 text-red-600 hover:bg-red-100'
-                : 'bg-brand-600 text-white hover:bg-brand-700',
-              busy && 'opacity-60'
-            )}
-          >
-            {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          <div className="space-y-2 border-t border-cream-100 pt-3">
+            {resetOpen ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-cream-200 bg-cream-50 p-2.5">
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="رمز عبور جدید (حداقل ۶ کاراکتر)"
+                  className="h-8 min-w-40 flex-1 rounded-lg border border-cream-200 bg-white px-2.5 text-[11.5px] text-ink-900 focus:border-brand-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={resettingPass || newPassword.length < 6}
+                  onClick={() => void resetUserPassword()}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-600 px-3 text-[10.5px] font-black text-white hover:bg-brand-700 disabled:opacity-50"
+                >
+                  {resettingPass && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
+                  ثبت رمز
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetOpen(false);
+                    setNewPassword('');
+                  }}
+                  className="h-8 rounded-lg bg-white px-2.5 text-[10.5px] font-bold text-ink-600 hover:bg-cream-100"
+                >
+                  انصراف
+                </button>
+              </div>
             ) : (
-              <ShieldAlert className="h-3.5 w-3.5" aria-hidden />
+              <button
+                type="button"
+                onClick={() => setResetOpen(true)}
+                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-cream-200 bg-cream-50 text-[11.5px] font-black text-ink-700 transition-colors hover:bg-cream-100"
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden />
+                تنظیم مجدد رمز عبور کاربر
+              </button>
             )}
-            {user.isActive ? 'مسدودسازی کاربر (با ابطال نشست‌ها)' : 'فعال‌سازی کاربر'}
-          </button>
+
+            {!expanded && (
+              <button
+                type="button"
+                onClick={() => void toggleActive()}
+                disabled={busy}
+                className={cn(
+                  'flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-black transition-colors',
+                  user.isActive
+                    ? 'bg-red-50 text-red-600 hover:bg-red-100'
+                    : 'bg-brand-600 text-white hover:bg-brand-700',
+                  busy && 'opacity-60'
+                )}
+              >
+                {busy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden />
+                )}
+                {user.isActive ? 'مسدودسازی کاربر (با ابطال نشست‌ها)' : 'فعال‌سازی کاربر'}
+              </button>
+            )}
+          </div>
         )}
       </DialogContent>
     </Dialog>

@@ -6,6 +6,7 @@ import {
   Fingerprint,
   KeyRound,
   Loader2,
+  Lock,
   LogOut,
   MonitorSmartphone,
   Plus,
@@ -56,6 +57,10 @@ export function SecurityView() {
   const logout = useAuthStore((s) => s.logout);
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPass, setChangingPass] = useState(false);
 
   const {
     data: pkData,
@@ -126,6 +131,34 @@ export function SecurityView() {
     }
   };
 
+  const changePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 6) {
+      toast.error('رمز عبور جدید باید حداقل ۶ کاراکتر باشد');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error('تکرار رمز عبور جدید مطابقت ندارد');
+      return;
+    }
+    setChangingPass(true);
+    try {
+      await apiPost('/api/auth/change-password', {
+        currentPassword: currentPassword || undefined,
+        newPassword,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      toast.success('رمز عبور با موفقیت تغییر کرد و سایر دستگاه‌ها خارج شدند');
+      reloadSessions();
+    } catch (err) {
+      toast.error(err instanceof ApiClientError ? err.message : 'تغییر رمز عبور ناموفق بود');
+    } finally {
+      setChangingPass(false);
+    }
+  };
+
   const passkeys = pkData?.passkeys ?? [];
   const sessions = sessData?.sessions ?? [];
   const otherSessions = sessions.filter((s) => !s.isCurrent);
@@ -135,6 +168,57 @@ export function SecurityView() {
       <TopBar title="امنیت حساب" />
 
       <div className="px-4 py-4">
+        {/* ——— تغییر رمز عبور ——— */}
+        <section className="mb-6 rounded-3xl border border-cream-200 bg-white p-4 shadow-card">
+          <p className="flex items-center gap-1.5 text-[12.5px] font-black text-ink-800">
+            <Lock className="h-4 w-4 text-brand-600" aria-hidden />
+            تغییر رمز عبور
+          </p>
+          <p className="mt-1 text-[10.5px] leading-5 text-ink-400">
+            پس از تغییر رمز، همه نشست‌های فعال در دستگاه‌های دیگر به‌صورت خودکار خارج می‌شوند.
+          </p>
+          <form onSubmit={(e) => void changePassword(e)} className="mt-3 space-y-2.5">
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="رمز عبور فعلی (در صورت وجود)"
+              className="h-10 w-full rounded-xl border border-cream-200 bg-cream-50/70 px-3 text-[12px] text-ink-900 placeholder:text-ink-400 focus:border-brand-400 focus:outline-none"
+            />
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+              minLength={6}
+              maxLength={128}
+              placeholder="رمز عبور جدید (حداقل ۶ کاراکتر)"
+              className="h-10 w-full rounded-xl border border-cream-200 bg-cream-50/70 px-3 text-[12px] text-ink-900 placeholder:text-ink-400 focus:border-brand-400 focus:outline-none"
+            />
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+              minLength={6}
+              maxLength={128}
+              placeholder="تکرار رمز عبور جدید"
+              className="h-10 w-full rounded-xl border border-cream-200 bg-cream-50/70 px-3 text-[12px] text-ink-900 placeholder:text-ink-400 focus:border-brand-400 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={changingPass}
+              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-600 text-[12px] font-black text-white transition-colors hover:bg-brand-700 disabled:opacity-60"
+            >
+              {changingPass && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+              ذخیره رمز عبور جدید
+            </button>
+          </form>
+        </section>
+
         {/* ——— Passkeyها ——— */}
         <section>
           <div className="mb-2 flex items-center justify-between">

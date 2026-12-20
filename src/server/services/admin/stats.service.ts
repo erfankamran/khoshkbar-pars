@@ -75,6 +75,7 @@ export interface AdminStatsDTO {
   };
   activeProducts: number;
   pendingReviews: number;
+  newMessages: number;
   recentReviews: Array<{
     id: string;
     rating: number;
@@ -95,6 +96,7 @@ export interface AdminStatsDTO {
     revenueToman: number;
   }>;
   recentOrders: Array<{
+    id: string;
     code: string;
     status: string;
     paymentStatus: string;
@@ -189,6 +191,7 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
     usersWithNotes,
     activeProducts,
     pendingReviews,
+    newMessages,
     recentReviewRows,
     totalSoldAgg,
   ] = await Promise.all([
@@ -201,6 +204,7 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
     db.user.count({ where: { adminNote: { not: null } } }),
     db.product.count({ where: { isActive: true } }),
     db.review.count({ where: { isApproved: false } }),
+    db.contactMessage.count({ where: { status: 'NEW' } }),
     db.review.findMany({
       orderBy: { createdAt: 'desc' },
       take: 6,
@@ -313,6 +317,7 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
     orderBy: { createdAt: 'desc' },
     take: 8,
     select: {
+      id: true,
       code: true,
       status: true,
       paymentStatus: true,
@@ -465,6 +470,7 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
     users: { total: usersTotal, today: usersToday, withNotes: usersWithNotes },
     activeProducts,
     pendingReviews,
+    newMessages,
     recentReviews: recentReviewRows.map((r) => ({
       id: r.id,
       rating: r.rating,
@@ -485,6 +491,7 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
       revenueToman: r._sum.lineTotalToman ?? 0,
     })),
     recentOrders: recentRows.map((o) => ({
+      id: o.id,
       code: o.code,
       status: o.status,
       paymentStatus: o.paymentStatus,

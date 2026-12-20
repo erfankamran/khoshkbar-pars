@@ -121,6 +121,19 @@ export default async function FaqPage() {
         </div>
       </section>
 
+      <div className="mt-5 rounded-3xl border border-brand-200 bg-brand-50/60 p-4 text-center">
+        <p className="text-[12.5px] font-black text-brand-900">پاسخ سؤال خود را نیافتید؟</p>
+        <p className="mt-1 text-[11px] text-brand-800/80">
+          پیام خود را مستقیم برای پشتیبانی فروشگاه پارس ارسال کنید.
+        </p>
+        <Link
+          href="/contact"
+          className="mt-3 inline-flex h-10 items-center justify-center rounded-xl bg-brand-600 px-5 text-[12px] font-black text-white transition-colors hover:bg-brand-700"
+        >
+          تماس با پشتیبانی / ارسال پیام
+        </Link>
+      </div>
+
       <p className="mt-6 flex items-center justify-center gap-1.5 text-[11px] font-bold text-ink-400">
         <MessageCircleHeart className="h-3.5 w-3.5" aria-hidden />
         فروشگاه پارس — خرید مغز و خشکبار تازه

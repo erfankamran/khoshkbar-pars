@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Lock, MapPin, RefreshCw, Search, ShieldAlert, Users, X } from 'lucide-react';
+import { ChevronDown, Download, Loader2, Lock, MapPin, RefreshCw, Search, ShieldAlert, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { IranProvinceMap } from '@/components/admin/IranProvinceMap';
 import { UserDetailDialog } from '@/components/admin/UserDetailDialog';
 import { EmptyState, PageHeader, Pill, Toolbar, mutationError } from '@/components/admin/kit';
 import { useApi } from '@/hooks/use-api';
-import { apiPatch } from '@/lib/api-client';
+import { apiGet, apiPatch } from '@/lib/api-client';
 import { toFaDigits } from '@/lib/fa';
 import { formatJalaliDate } from '@/lib/jalali';
 import { Switch } from '@/components/ui/switch';
@@ -84,6 +84,9 @@ function UsersContent() {
   const [province, setProvince] = useState('');
   const [city, setCity] = useState('');
   const [detail, setDetail] = useState<string | null>(null);
+  const [extraUsers, setExtraUsers] = useState<AdminUserRow[]>([]);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // ——— فیلتر جغرافیایی از URL (لینک نقشهٔ داشبورد: /admin/users?province=…&city=…) ———
   useEffect(() => {
@@ -94,18 +97,54 @@ function UsersContent() {
     if (c) setCity(c);
   }, []);
 
+  useEffect(() => {
+    setExtraUsers([]);
+    setPage(1);
+  }, [q, filter, province, city]);
+
   const query = useMemo(() => {
-    const sp = new URLSearchParams({ page: '1', pageSize: '50', filter });
+    const sp = new URLSearchParams({ page: '1', pageSize: '25', filter });
     if (q.trim()) sp.set('q', q.trim());
     if (province) sp.set('province', province);
     if (city) sp.set('city', city);
     return `/api/admin/users?${sp.toString()}`;
   }, [q, filter, province, city]);
 
+  const exportUrl = useMemo(() => {
+    const sp = new URLSearchParams({ filter });
+    if (q.trim()) sp.set('q', q.trim());
+    return `/api/admin/users/export?${sp.toString()}`;
+  }, [q, filter]);
+
   const { data, loading, error, reload } = useApi<UsersResp>(query);
   const { data: geoData } = useApi<UsersGeoResp>('/api/admin/users/geo');
   const { data: me } = useApi<MeResp>('/api/auth/me');
   const selfId = me?.user?.id ?? null;
+
+  const allUsers = [...(data?.users ?? []), ...extraUsers];
+  const remainingUsers = Math.max(0, (data?.total ?? 0) - allUsers.length);
+
+  const loadMore = async () => {
+    if (loadingMore || remainingUsers <= 0) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const sp = new URLSearchParams({ page: String(nextPage), pageSize: '25', filter });
+      if (q.trim()) sp.set('q', q.trim());
+      if (province) sp.set('province', province);
+      if (city) sp.set('city', city);
+      const res = await apiGet<UsersResp>(`/api/admin/users?${sp.toString()}`);
+      setPage(nextPage);
+      setExtraUsers((prev) => {
+        const seen = new Set([...(data?.users ?? []).map((u) => u.id), ...prev.map((u) => u.id)]);
+        return [...prev, ...res.users.filter((u) => !seen.has(u.id))];
+      });
+    } catch (e) {
+      toast.error(mutationError(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   // شهرهای استان انتخاب‌شده (وقتی استان خالی است، همهٔ شهرها)
   const cityOptions = useMemo(
@@ -134,7 +173,19 @@ function UsersContent() {
 
   return (
     <div>
-      <PageHeader title="کاربران" desc="مدیریت دسترسی، مسدودسازی و نقش کاربران فروشگاه" />
+      <PageHeader
+        title="کاربران"
+        desc="مدیریت دسترسی، مسدودسازی، یادداشت خصوصی و نقش کاربران فروشگاه"
+        action={
+          <a
+            href={exportUrl}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-50 px-3 text-[11px] font-black text-brand-700 transition-colors hover:bg-brand-100"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden />
+            خروجی Excel
+          </a>
+        }
+      />
 
       <Toolbar>
         <div className="flex flex-wrap gap-1.5">
@@ -239,13 +290,13 @@ function UsersContent() {
         <div className="shimmer h-96 rounded-3xl" aria-label="در حال بارگذاری" />
       ) : error || !data ? (
         <EmptyState icon={Users} title="دریافت کاربران ناموفق بود" hint={error ?? undefined} />
-      ) : data.users.length === 0 ? (
+      ) : allUsers.length === 0 ? (
         <EmptyState icon={Users} title="کاربری یافت نشد" />
       ) : (
         <>
           {/* موبایل — کارت‌های کاربر */}
           <div className="space-y-2.5 md:hidden">
-            {data.users.map((u) => {
+            {allUsers.map((u) => {
               const isSelf = u.id === selfId;
               return (
                 <div
@@ -360,7 +411,7 @@ function UsersContent() {
                 </tr>
               </thead>
               <tbody>
-                {data.users.map((u) => {
+                {allUsers.map((u) => {
                   const isSelf = u.id === selfId;
                   return (
                     <tr
@@ -457,6 +508,24 @@ function UsersContent() {
               </tbody>
             </table>
           </div>
+
+          {remainingUsers > 0 && (
+            <div className="mt-4 flex justify-center">
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+                className="inline-flex h-10 items-center gap-1.5 rounded-2xl border border-brand-200 bg-brand-50 px-5 text-[12px] font-black text-brand-700 transition-colors hover:bg-brand-100 disabled:opacity-60"
+              >
+                {loadingMore ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                ) : (
+                  <ChevronDown className="h-4 w-4" aria-hidden />
+                )}
+                نمایش بیشتر ({toFaDigits(remainingUsers)} کاربر باقی‌مانده)
+              </button>
+            </div>
+          )}
         </>
       )}
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Eye, RefreshCw, Search, ShoppingBag } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Download, Eye, Loader2, RefreshCw, Search, ShoppingBag } from 'lucide-react';
 import { toast } from 'sonner';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { IranProvinceMap } from '@/components/admin/IranProvinceMap';
@@ -104,11 +104,51 @@ function OrdersContent() {
   const [status, setStatus] = useState('all');
   const [q, setQ] = useState('');
   const [detail, setDetail] = useState<string | null>(null);
+  const [extraOrders, setExtraOrders] = useState<OrderRow[]>([]);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  // خواندن ?q= از آدرس (مثلاً از لینک «سفارش‌ها» در دیالوگ جزئیات کاربر)
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const initialQ = sp.get('q');
+    if (initialQ) setQ(initialQ);
+  }, []);
+
+  // با تغییر فیلتر یا جستجو، صفحه‌بندی «نمایش بیشتر» ریست می‌شود
+  useEffect(() => {
+    setExtraOrders([]);
+    setPage(1);
+  }, [status, q]);
 
   const { data, loading, error, reload } = useApi<OrdersResp>(
-    `/api/admin/orders?page=1&pageSize=50&status=${status}&q=${encodeURIComponent(q)}`
+    `/api/admin/orders?page=1&pageSize=25&status=${status}&q=${encodeURIComponent(q)}`
   );
   const { data: geo } = useApi<OrdersGeoResp>('/api/admin/orders/geo');
+
+  const allOrders = [...(data?.orders ?? []), ...extraOrders];
+  const totalOrders = data?.total ?? 0;
+  const remainingOrders = Math.max(0, totalOrders - allOrders.length);
+
+  const loadMore = async () => {
+    if (loadingMore || remainingOrders <= 0) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const res = await apiGet<OrdersResp>(
+        `/api/admin/orders?page=${nextPage}&pageSize=25&status=${status}&q=${encodeURIComponent(q)}`
+      );
+      setPage(nextPage);
+      setExtraOrders((prev) => {
+        const seen = new Set([...(data?.orders ?? []).map((o) => o.id), ...prev.map((o) => o.id)]);
+        return [...prev, ...res.orders.filter((o) => !seen.has(o.id))];
+      });
+    } catch (e) {
+      toast.error(mutationError(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   return (
     <div>
@@ -116,14 +156,23 @@ function OrdersContent() {
         title="سفارش‌ها"
         desc="پیگیری و تغییر وضعیت سفارش‌های فروشگاه"
         action={
-          <button
-            type="button"
-            onClick={reload}
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-cream-100 text-ink-500 hover:bg-cream-200"
-            aria-label="بازخوانی"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <a
+              href={`/api/admin/orders/export?status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-50 px-3 text-[11px] font-black text-brand-700 transition-colors hover:bg-brand-100"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden />
+              خروجی Excel
+            </a>
+            <button
+              type="button"
+              onClick={reload}
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-cream-100 text-ink-500 hover:bg-cream-200"
+              aria-label="بازخوانی"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </div>
         }
       />
 
@@ -185,13 +234,13 @@ function OrdersContent() {
         <div className="shimmer h-96 rounded-3xl" aria-label="در حال بارگذاری" />
       ) : error || !data ? (
         <EmptyState icon={ShoppingBag} title="دریافت سفارش‌ها ناموفق بود" hint={error ?? undefined} />
-      ) : data.orders.length === 0 ? (
+      ) : allOrders.length === 0 ? (
         <EmptyState icon={ShoppingBag} title="سفارشی در این فیلتر نیست" />
       ) : (
         <>
           {/* موبایل — کارت‌های سفارش (کلیک روی کارت = جزئیات) */}
           <div className="space-y-2.5 md:hidden">
-            {data.orders.map((o) => (
+            {allOrders.map((o) => (
               <OrderCard key={o.id} o={o} onOpen={() => setDetail(o.id)} />
             ))}
           </div>
@@ -212,7 +261,7 @@ function OrdersContent() {
                 </tr>
               </thead>
               <tbody>
-                {data.orders.map((o) => (
+                {allOrders.map((o) => (
                   <tr key={o.id} className="border-b border-cream-100 last:border-0 hover:bg-cream-50/50">
                     <td className="px-4 py-3">
                       <p dir="ltr" className="text-right font-mono text-[11px] font-black text-ink-900">
@@ -259,6 +308,24 @@ function OrdersContent() {
               </tbody>
             </table>
           </div>
+
+          {remainingOrders > 0 && (
+            <div className="mt-4 flex justify-center">
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+                className="inline-flex h-10 items-center gap-1.5 rounded-2xl border border-brand-200 bg-brand-50 px-5 text-[12px] font-black text-brand-700 transition-colors hover:bg-brand-100 disabled:opacity-60"
+              >
+                {loadingMore ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                ) : (
+                  <ChevronDown className="h-4 w-4" aria-hidden />
+                )}
+                نمایش بیشتر ({toFaDigits(remainingOrders)} سفارش باقی‌مانده)
+              </button>
+            </div>
+          )}
         </>
       )}
 

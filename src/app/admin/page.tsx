@@ -7,8 +7,11 @@ import {
   AlertTriangle,
   BarChart3,
   CalendarRange,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Crown,
+  Loader2,
   Lock,
   MessageSquareText,
   RefreshCw,
@@ -21,12 +24,15 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { StatCard } from '@/components/admin/StatCard';
 import { UserDetailDialog } from '@/components/admin/UserDetailDialog';
+import { mutationError } from '@/components/admin/kit';
 import { DailySalesChart, MonthlySalesChart } from '@/components/admin/charts';
 import { IranMapChart } from '@/components/admin/IranMapChart';
 import { useApi } from '@/hooks/use-api';
+import { apiGet } from '@/lib/api-client';
 import { formatPrice, formatWeight, toFaDigits } from '@/lib/fa';
 import { formatJalaliDate } from '@/lib/jalali';
 import type { AdminStatsDTO } from '@/server/services/admin/stats.service';
@@ -85,6 +91,50 @@ function DashboardContent() {
   const { data, loading, error, reload } = useApi<AdminStatsDTO>('/api/admin/stats');
   // درخواست کاربر — کلیک روی کاربر در داشبورد → دیالوگ جزئیات کامل
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
+  // «نمایش بیشتر» برای جدول سفارش‌های اخیر در داشبورد
+  const [extraOrders, setExtraOrders] = useState<AdminStatsDTO['recentOrders']>([]);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
+
+  const loadMoreDashboardOrders = async (currentCount: number) => {
+    if (loadingMoreOrders) return;
+    setLoadingMoreOrders(true);
+    try {
+      const nextPage = Math.floor(currentCount / 10) + 1;
+      const res = await apiGet<{
+        orders: Array<{
+          id: string;
+          code: string;
+          status: string;
+          paymentStatus: string;
+          totalToman: number;
+          createdAt: string;
+          user: { id: string; phone: string; fullName: string | null };
+        }>;
+        total: number;
+      }>(`/api/admin/orders?page=${nextPage}&pageSize=10&status=all`);
+      setExtraOrders((prev) => {
+        const seen = new Set([...(data?.recentOrders ?? []).map((o) => o.id), ...prev.map((o) => o.id)]);
+        const mapped: AdminStatsDTO['recentOrders'] = res.orders
+          .filter((o) => !seen.has(o.id))
+          .map((o) => ({
+            id: o.id,
+            code: o.code,
+            status: o.status,
+            paymentStatus: o.paymentStatus,
+            totalToman: o.totalToman,
+            createdAt: o.createdAt,
+            customerUserId: o.user.id,
+            customerName: o.user.fullName,
+            customerPhone: o.user.phone,
+          }));
+        return [...prev, ...mapped];
+      });
+    } catch (e) {
+      toast.error(mutationError(e));
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -262,9 +312,19 @@ function DashboardContent() {
           <span className="rounded-xl bg-cream-100 px-2.5 py-1">
             محصولات فعال: {toFaDigits(data.activeProducts)}
           </span>
-          <span className="rounded-xl bg-cream-100 px-2.5 py-1">
+          <Link href="/admin/reviews" className="rounded-xl bg-cream-100 px-2.5 py-1 hover:bg-cream-200">
             نظرات در انتظار تأیید: {toFaDigits(data.pendingReviews)}
-          </span>
+          </Link>
+          <Link
+            href="/admin/messages"
+            className={`rounded-xl px-2.5 py-1 ${
+              data.newMessages > 0
+                ? 'bg-gold-100 text-gold-800 hover:bg-gold-200'
+                : 'bg-cream-100 hover:bg-cream-200'
+            }`}
+          >
+            پیام‌های جدید مشتریان: {toFaDigits(data.newMessages)}
+          </Link>
           <span className="rounded-xl bg-cream-100 px-2.5 py-1">
             میانگین سبد (۳۰ روز): {formatPrice(data.avgOrderToman30)}
           </span>
@@ -440,72 +500,127 @@ function DashboardContent() {
       </div>
 
       {/* ——— سفارش‌های اخیر ——— */}
-      <section
-        className="rounded-3xl border border-cream-200 bg-white shadow-card"
-        aria-label="سفارش‌های اخیر"
-      >
-        <h2 className="px-4 pt-4 text-[13px] font-black text-ink-900">سفارش‌های اخیر</h2>
-        {data.recentOrders.length === 0 ? (
-          <p className="px-4 pb-5 pt-3 text-center text-[11px] text-ink-400">
-            هنوز سفارشی ثبت نشده است
-          </p>
-        ) : (
-          <div className="overflow-x-auto px-4 pb-4 pt-2">
-            <table className="w-full min-w-[640px] text-right">
-              <thead>
-                <tr className="border-b border-cream-200 text-[10.5px] font-bold text-ink-400">
-                  <th className="pb-2 font-bold">کد</th>
-                  <th className="pb-2 font-bold">مشتری</th>
-                  <th className="pb-2 font-bold">مبلغ</th>
-                  <th className="pb-2 font-bold">پرداخت</th>
-                  <th className="pb-2 font-bold">وضعیت</th>
-                  <th className="pb-2 font-bold">تاریخ</th>
-                </tr>
-              </thead>
-              <tbody className="text-[11.5px]">
-                {data.recentOrders.map((o) => (
-                  <tr key={o.code} className="border-b border-cream-100 last:border-0">
-                    <td className="py-2.5 font-black text-brand-800">{o.code}</td>
-                    <td className="py-2.5">
+      {(() => {
+        const displayedOrders = [...data.recentOrders, ...extraOrders];
+        const remainingOrders = Math.max(0, totalOrders - displayedOrders.length);
+        return (
+          <section
+            className="rounded-3xl border border-cream-200 bg-white shadow-card"
+            aria-label="سفارش‌های اخیر"
+          >
+            <div className="flex items-center justify-between px-4 pt-4">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-black text-ink-900">
+                سفارش‌های اخیر
+                <span className="text-[10.5px] font-bold text-ink-400">
+                  ({toFaDigits(displayedOrders.length)} از {toFaDigits(totalOrders)})
+                </span>
+              </h2>
+              <Link
+                href="/admin/orders"
+                className="text-[11px] font-black text-brand-600 transition-colors hover:text-brand-700"
+              >
+                مشاهده همه سفارش‌ها ›
+              </Link>
+            </div>
+            {displayedOrders.length === 0 ? (
+              <p className="px-4 pb-5 pt-3 text-center text-[11px] text-ink-400">
+                هنوز سفارشی ثبت نشده است
+              </p>
+            ) : (
+              <div className="overflow-x-auto px-4 pb-4 pt-2">
+                <table className="w-full min-w-[640px] text-right">
+                  <thead>
+                    <tr className="border-b border-cream-200 text-[10.5px] font-bold text-ink-400">
+                      <th className="pb-2 font-bold">کد</th>
+                      <th className="pb-2 font-bold">مشتری</th>
+                      <th className="pb-2 font-bold">مبلغ</th>
+                      <th className="pb-2 font-bold">پرداخت</th>
+                      <th className="pb-2 font-bold">وضعیت</th>
+                      <th className="pb-2 font-bold">تاریخ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-[11.5px]">
+                    {displayedOrders.map((o) => (
+                      <tr key={o.id} className="border-b border-cream-100 last:border-0">
+                        <td className="py-2.5 font-black text-brand-800">
+                          <Link
+                            href={`/admin/orders/${o.id}`}
+                            className="font-mono hover:underline"
+                          >
+                            {o.code}
+                          </Link>
+                        </td>
+                        <td className="py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setDetailUserId(o.customerUserId)}
+                            className="block text-right text-ink-900 transition-colors hover:text-brand-700"
+                            aria-label={`مشاهده جزئیات ${o.customerName ?? o.customerPhone}`}
+                          >
+                            <span className="block font-bold underline decoration-cream-300 underline-offset-2">
+                              {o.customerName ?? '—'}
+                            </span>
+                            <span dir="ltr" className="block text-right text-[10px] text-ink-400">
+                              {toFaDigits(o.customerPhone)}
+                            </span>
+                          </button>
+                        </td>
+                        <td className="py-2.5 font-black text-ink-900">
+                          {formatPrice(o.totalToman)}
+                        </td>
+                        <td className="py-2.5 text-ink-500">
+                          {PAYMENT_LABELS[o.paymentStatus] ?? o.paymentStatus}
+                        </td>
+                        <td className="py-2.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                              STATUS_TONES[o.status] ?? 'bg-ink-100 text-ink-600'
+                            }`}
+                          >
+                            {STATUS_LABELS[o.status] ?? o.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-[10.5px] text-ink-400">
+                          {formatJalaliDate(o.createdAt, { withTime: true })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {(remainingOrders > 0 || extraOrders.length > 0) && (
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2 border-t border-cream-100 pt-3">
+                    {remainingOrders > 0 && (
                       <button
                         type="button"
-                        onClick={() => setDetailUserId(o.customerUserId)}
-                        className="block text-right text-ink-900 transition-colors hover:text-brand-700"
-                        aria-label={`مشاهده جزئیات ${o.customerName ?? o.customerPhone}`}
+                        onClick={() => void loadMoreDashboardOrders(displayedOrders.length)}
+                        disabled={loadingMoreOrders}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-brand-50 px-4 text-[11px] font-black text-brand-700 transition-colors hover:bg-brand-100 disabled:opacity-60"
                       >
-                        <span className="block font-bold underline decoration-cream-300 underline-offset-2">
-                          {o.customerName ?? '—'}
-                        </span>
-                        <span dir="ltr" className="block text-right text-[10px] text-ink-400">
-                          {toFaDigits(o.customerPhone)}
-                        </span>
+                        {loadingMoreOrders ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                        )}
+                        نمایش بیشتر ({toFaDigits(remainingOrders)} سفارش باقی‌مانده)
                       </button>
-                    </td>
-                    <td className="py-2.5 font-black text-ink-900">
-                      {formatPrice(o.totalToman)}
-                    </td>
-                    <td className="py-2.5 text-ink-500">
-                      {PAYMENT_LABELS[o.paymentStatus] ?? o.paymentStatus}
-                    </td>
-                    <td className="py-2.5">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                          STATUS_TONES[o.status] ?? 'bg-ink-100 text-ink-600'
-                        }`}
+                    )}
+                    {extraOrders.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setExtraOrders([])}
+                        className="inline-flex h-9 items-center gap-1 rounded-xl bg-cream-100 px-3 text-[11px] font-bold text-ink-600 transition-colors hover:bg-cream-200"
                       >
-                        {STATUS_LABELS[o.status] ?? o.status}
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-[10.5px] text-ink-400">
-                      {formatJalaliDate(o.createdAt, { withTime: true })}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                        <ChevronUp className="h-3.5 w-3.5" aria-hidden />
+                        نمایش کمتر
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* ——— تازه‌ترین ثبت‌نام‌ها (کلیک → دیالوگ جزئیات کامل) ——— */}
       <section

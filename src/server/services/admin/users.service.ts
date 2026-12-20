@@ -332,8 +332,8 @@ export async function getAdminUserDetail(id: string) {
     }
   }
 
-  // ——— ۱۰ سفارش اخیر + همه آدرس‌ها + نظرات + پیام‌های سفارش + درخواست همکاری ———
-  const [recentOrders, addresses, reviews, orderNoteRows, partnerRequest] = await Promise.all([
+  // ——— ۱۰ سفارش اخیر + همه آدرس‌ها + نظرات + پیام‌های سفارش + درخواست همکاری + پیام‌های تماس ———
+  const [recentOrders, addresses, reviews, orderNoteRows, partnerRequest, contactMessages] = await Promise.all([
     db.order.findMany({
       where: { userId: id },
       select: {
@@ -406,6 +406,20 @@ export async function getAdminUserDetail(id: string) {
         updatedAt: true,
       },
     }),
+    db.contactMessage.findMany({
+      where: { userId: id },
+      select: {
+        id: true,
+        subject: true,
+        message: true,
+        status: true,
+        adminReply: true,
+        repliedAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
   ]);
 
   const orderNotes = orderNoteRows.filter((o) => Boolean(o.customerNote?.trim()));
@@ -426,5 +440,38 @@ export async function getAdminUserDetail(id: string) {
     reviews,
     orderNotes,
     partnerRequest,
+    contactMessages,
   };
+}
+
+/** صفحه‌بندی سفارش‌های یک کاربر برای دکمه «نمایش بیشتر» در دیالوگ جزئیات کاربر */
+export async function listAdminUserOrders(userId: string, skip = 0, take = 10) {
+  const safeSkip = Math.max(0, Math.floor(skip));
+  const safeTake = Math.min(50, Math.max(1, Math.floor(take)));
+
+  const exists = await db.user.findUnique({ where: { id: userId }, select: { id: true } });
+  if (!exists) throw ApiError.notFound('کاربر یافت نشد');
+
+  const [orders, total] = await Promise.all([
+    db.order.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        code: true,
+        status: true,
+        totalToman: true,
+        discountToman: true,
+        paymentMethod: true,
+        paymentStatus: true,
+        createdAt: true,
+        _count: { select: { items: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: safeSkip,
+      take: safeTake,
+    }),
+    db.order.count({ where: { userId } }),
+  ]);
+
+  return { orders, total, skip: safeSkip, take: safeTake };
 }

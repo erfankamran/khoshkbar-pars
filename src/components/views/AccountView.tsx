@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  MessageSquareText,
   Package,
   ShieldCheck,
   Smartphone,
@@ -35,6 +36,7 @@ const ACCOUNT_ROWS: Array<{
   icon: typeof Package;
   label: string;
   view?: ViewName;
+  href?: string;
   phaseNote?: string;
 }> = [
   { icon: Package, label: 'سفارش‌های من', view: 'orders' },
@@ -44,6 +46,7 @@ const ACCOUNT_ROWS: Array<{
   { icon: UserRound, label: 'حساب کاربری من', view: 'profile' },
   { icon: ShieldCheck, label: 'امنیت حساب', view: 'security' },
   { icon: Bell, label: 'تنظیمات اعلان‌ها', view: 'notificationSettings' },
+  { icon: MessageSquareText, label: 'تماس با ما و پشتیبانی', href: '/contact' },
   // فاز ۳ — محتوای مستقل فروشگاه
   { icon: CircleHelp, label: 'پرسش‌های متداول', view: 'faq' },
   { icon: Info, label: 'دربارهٔ پارس', view: 'about' },
@@ -158,7 +161,9 @@ export function AccountView() {
             <button
               type="button"
               onClick={() => {
-                if (row.view) {
+                if (row.href) {
+                  nextRouter.push(row.href);
+                } else if (row.view) {
                   push({ view: row.view, key: row.view });
                 } else {
                   toast.info(`«${row.label}» — ${row.phaseNote}`);

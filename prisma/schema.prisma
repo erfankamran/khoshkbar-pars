@@ -63,6 +63,7 @@ model User {
   notificationLogs  NotificationLog[]
   notifications     Notification[]
   partnerRequest    PartnerRequest?
+  contactMessages   ContactMessage[]
 
   @@index([isActive])
 }
@@ -734,4 +735,26 @@ model SecurityLog {
 
   @@index([event, createdAt])
   @@index([phone, createdAt])
+}
+
+/// پیام‌های تماس با ما / پشتیبانی مشتریان
+model ContactMessage {
+  id          String    @id @default(cuid())
+  userId      String?
+  name        String
+  phone       String
+  subject     String
+  message     String
+  // NEW | READ | REPLIED | CLOSED
+  status      String    @default("NEW")
+  adminReply  String?
+  repliedAt   DateTime?
+  repliedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
 }
