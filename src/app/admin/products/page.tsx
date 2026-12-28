@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ImageIcon,
   Package,
   Pencil,
@@ -566,21 +567,99 @@ function ProductFormDialog({
     [wholesale]
   );
 
-  const canSave = useMemo(
-    () =>
-      form.title.trim().length >= 3 &&
-      /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug) &&
-      form.categoryId !== '' &&
-      parsedVariants.length > 0 &&
-      parsedVariants.every((v) => v.priceToman >= 1000 && v.weightGrams >= 50) &&
-      (!wholesaleEnabled ||
-        (parsedWholesale.weightGrams >= 50 &&
-          parsedWholesale.pricePerKgToman >= 1000 &&
-          parsedWholesale.stock >= 0)),
-    [form, parsedVariants, wholesaleEnabled, parsedWholesale]
-  );
+  const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const validation = useMemo(() => {
+    const fieldErrors: {
+      title?: string;
+      slug?: string;
+      categoryId?: string;
+      variantsSection?: string;
+      variants: Record<number, { weightGrams?: string; priceToman?: string; compareAtPriceToman?: string }>;
+      wholesaleWeight?: string;
+      wholesalePrice?: string;
+      wholesaleStock?: string;
+    } = { variants: {} };
+    const list: string[] = [];
+    let firstElementId: string | null = null;
+
+    const record = (msg: string, elementId?: string) => {
+      list.push(msg);
+      if (!firstElementId && elementId) firstElementId = elementId;
+    };
+
+    if (form.title.trim().length < 3) {
+      fieldErrors.title = 'عنوان محصول باید حداقل ۳ کاراکتر باشد';
+      record(fieldErrors.title, 'pf-title');
+    }
+
+    const cleanSlug = form.slug.trim();
+    if (cleanSlug.length < 2) {
+      fieldErrors.slug = 'اسلاگ باید حداقل ۲ کاراکتر لاتین باشد (یا دکمه «تولید خودکار» را بزنید)';
+      record(fieldErrors.slug, 'pf-slug');
+    } else if (cleanSlug.length > 64) {
+      fieldErrors.slug = 'اسلاگ نباید بیشتر از ۶۴ کاراکتر باشد';
+      record(fieldErrors.slug, 'pf-slug');
+    } else if (!SLUG_RE.test(cleanSlug)) {
+      fieldErrors.slug =
+        'اسلاگ فقط شامل حروف کوچک انگلیسی، عدد و خط تیره باشد و با خط تیره تمام نشود';
+      record(fieldErrors.slug, 'pf-slug');
+    }
+
+    if (!form.categoryId) {
+      fieldErrors.categoryId = 'انتخاب دسته‌بندی الزامی است';
+      record(fieldErrors.categoryId, 'pf-category');
+    }
+
+    if (parsedVariants.length === 0) {
+      fieldErrors.variantsSection = 'حداقل یک واریانت وزنی اضافه کنید';
+      record(fieldErrors.variantsSection, 'pf-variants');
+    } else {
+      parsedVariants.forEach((v, i) => {
+        const rowErr: { weightGrams?: string; priceToman?: string; compareAtPriceToman?: string } = {};
+        if (v.weightGrams < 50 || v.weightGrams > 50_000) {
+          rowErr.weightGrams = 'وزن حداقل ۵۰ گرم باشد';
+          record(`ردیف ${toFaDigits(i + 1)}: وزن باید بین ۵۰ تا ۵۰٬۰۰۰ گرم باشد`, `pf-var-weight-${i}`);
+        }
+        if (v.priceToman < 1000) {
+          rowErr.priceToman = 'حداقل ۱٬۰۰۰ تومان';
+          record(`ردیف ${toFaDigits(i + 1)}: قیمت باید حداقل ۱٬۰۰۰ تومان باشد`, `pf-var-price-${i}`);
+        }
+        if (v.compareAtPriceToman !== null && v.compareAtPriceToman > 0 && v.compareAtPriceToman <= v.priceToman) {
+          rowErr.compareAtPriceToman = 'باید بیشتر از قیمت فروش باشد';
+          record(
+            `ردیف ${toFaDigits(i + 1)}: قیمت قبل از تخفیف باید بیشتر از قیمت فروش باشد`,
+            `pf-var-compare-${i}`
+          );
+        }
+        if (Object.keys(rowErr).length > 0) fieldErrors.variants[i] = rowErr;
+      });
+    }
+
+    if (wholesaleEnabled) {
+      if (parsedWholesale.weightGrams < 50) {
+        fieldErrors.wholesaleWeight = 'حداقل ۰.۰۵ کیلوگرم (۵۰ گرم)';
+        record('حداقل وزن خرید عمده باید حداقل ۰.۰۵ کیلوگرم باشد', 'wholesale-weight');
+      }
+      if (parsedWholesale.pricePerKgToman < 1000) {
+        fieldErrors.wholesalePrice = 'حداقل ۱٬۰۰۰ تومان';
+        record('قیمت هر کیلو عمده باید حداقل ۱٬۰۰۰ تومان باشد', 'wholesale-price');
+      }
+      if (parsedWholesale.stock < 0) {
+        fieldErrors.wholesaleStock = 'موجودی نامعتبر است';
+        record('موجودی عمده نمی‌تواند منفی باشد', 'wholesale-stock');
+      }
+    }
+
+    return { fieldErrors, list, firstElementId };
+  }, [form, parsedVariants, wholesaleEnabled, parsedWholesale]);
+
+  const activeErrors = submitted ? validation.fieldErrors : null;
 
   const handleTitleChange = (nextTitle: string) => {
+    setSubmitError(null);
     setForm((prev) => ({
       ...prev,
       title: nextTitle,
@@ -594,6 +673,7 @@ function ProductFormDialog({
   };
 
   const regenerateSlug = () => {
+    setSubmitError(null);
     const generated = transliterateFaToSlug(form.title);
     if (!generated) {
       toast.error('ابتدا عنوان محصول را وارد کنید');
@@ -604,10 +684,27 @@ function ProductFormDialog({
   };
 
   const save = async () => {
+    setSubmitted(true);
+    setSubmitError(null);
+    if (validation.list.length > 0) {
+      toast.error(validation.list[0]);
+      if (validation.firstElementId) {
+        requestAnimationFrame(() => {
+          const el = document.getElementById(validation.firstElementId!);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.focus?.({ preventScroll: true });
+          }
+        });
+      }
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
         ...form,
+        slug: form.slug.trim(),
         shortDescription: form.shortDescription || null,
         description: form.description || null,
         attributes: attrs.filter((a) => a.key.trim() && a.value.trim()),
@@ -629,7 +726,9 @@ function ProductFormDialog({
       }
       onSaved();
     } catch (e) {
-      toast.error(mutationError(e));
+      const msg = mutationError(e);
+      setSubmitError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -655,9 +754,13 @@ function ProductFormDialog({
                 id="pf-title"
                 value={form.title}
                 onChange={(e) => handleTitleChange(e.target.value)}
-                className="h-9 text-[12.5px]"
+                aria-invalid={Boolean(activeErrors?.title)}
+                className={`h-9 text-[12.5px] ${activeErrors?.title ? 'border-red-500 ring-1 ring-red-200 focus-visible:border-red-500 focus-visible:ring-red-200' : ''}`}
                 placeholder="مثلاً پسته اکبری خوش‌رنگ"
               />
+              {activeErrors?.title && (
+                <p className="text-[11px] font-bold text-red-600">{activeErrors.title}</p>
+              )}
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -676,23 +779,38 @@ function ProductFormDialog({
                 id="pf-slug"
                 dir="ltr"
                 value={form.slug}
+                aria-invalid={Boolean(activeErrors?.slug)}
                 onChange={(e) => {
+                  setSubmitError(null);
                   setSlugLocked(true);
                   setForm({
                     ...form,
                     slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, ''),
                   });
                 }}
-                className="h-9 text-left font-mono text-[12px]"
+                className={`h-9 text-left font-mono text-[12px] ${activeErrors?.slug ? 'border-red-500 ring-1 ring-red-200 focus-visible:border-red-500 focus-visible:ring-red-200' : ''}`}
                 placeholder="pistachio-akbari"
               />
+              {activeErrors?.slug && (
+                <p className="text-[11px] font-bold text-red-600">{activeErrors.slug}</p>
+              )}
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <Label>دسته‌بندی *</Label>
-            <Select value={form.categoryId} onValueChange={(v) => setForm({ ...form, categoryId: v })}>
-              <SelectTrigger className="h-9 text-[12px]">
+            <Label htmlFor="pf-category">دسته‌بندی *</Label>
+            <Select
+              value={form.categoryId}
+              onValueChange={(v) => {
+                setSubmitError(null);
+                setForm({ ...form, categoryId: v });
+              }}
+            >
+              <SelectTrigger
+                id="pf-category"
+                aria-invalid={Boolean(activeErrors?.categoryId)}
+                className={`h-9 text-[12px] ${activeErrors?.categoryId ? 'border-red-500 ring-1 ring-red-200' : ''}`}
+              >
                 <SelectValue placeholder="انتخاب دسته" />
               </SelectTrigger>
               <SelectContent>
@@ -703,6 +821,9 @@ function ProductFormDialog({
                 ))}
               </SelectContent>
             </Select>
+            {activeErrors?.categoryId && (
+              <p className="text-[11px] font-bold text-red-600">{activeErrors.categoryId}</p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -728,7 +849,10 @@ function ProductFormDialog({
           </div>
 
           {/* ——— واریانت‌های وزنی ——— */}
-          <section className="rounded-2xl border border-cream-200 p-3">
+          <section
+            id="pf-variants"
+            className={`rounded-2xl border p-3 ${activeErrors?.variantsSection ? 'border-red-500 bg-red-50/30' : 'border-cream-200'}`}
+          >
             <div className="mb-2 flex items-center justify-between">
               <p className="text-[12px] font-black text-ink-800">واریانت‌های وزنی *</p>
               <button
@@ -745,59 +869,82 @@ function ProductFormDialog({
                 افزودن وزن
               </button>
             </div>
+            {activeErrors?.variantsSection && (
+              <p className="mb-2 text-[11px] font-bold text-red-600">{activeErrors.variantsSection}</p>
+            )}
             <div className="space-y-2">
-              {variants.map((v, i) => (
+              {variants.map((v, i) => {
+                const rowErr = activeErrors?.variants[i];
+                return (
                 <div
                   key={i}
                   className="rounded-xl bg-cream-50 p-2.5 sm:rounded-none sm:bg-transparent sm:p-0"
                 >
                   <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-[1fr_1.25fr_0.9fr_1.15fr_auto]">
                     <div>
-                      <Label className="mb-1 block text-[10px] text-ink-400">وزن (گرم)</Label>
+                      <Label htmlFor={`pf-var-weight-${i}`} className="mb-1 block text-[10px] text-ink-400">
+                        وزن (گرم)
+                      </Label>
                       <Input
+                        id={`pf-var-weight-${i}`}
                         type="text"
                         dir="ltr"
                         inputMode="numeric"
                         value={v.weightGrams}
+                        aria-invalid={Boolean(rowErr?.weightGrams)}
                         onFocus={selectInputOnFocus}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setSubmitError(null);
                           setVariants(
                             variants.map((x, j) =>
                               j === i ? { ...x, weightGrams: normalizeIntegerInput(e.target.value) } : x
                             )
-                          )
-                        }
-                        className="h-9 text-center text-[12px] sm:h-8"
+                          );
+                        }}
+                        className={`h-9 text-center text-[12px] sm:h-8 ${rowErr?.weightGrams ? 'border-red-500 ring-1 ring-red-200' : ''}`}
                         placeholder="250"
                       />
+                      {rowErr?.weightGrams && (
+                        <p className="mt-0.5 text-[10px] font-bold text-red-600">{rowErr.weightGrams}</p>
+                      )}
                     </div>
                     <div>
-                      <Label className="mb-1 block text-[10px] text-ink-400">قیمت (تومان)</Label>
+                      <Label htmlFor={`pf-var-price-${i}`} className="mb-1 block text-[10px] text-ink-400">
+                        قیمت (تومان)
+                      </Label>
                       <Input
+                        id={`pf-var-price-${i}`}
                         type="text"
                         dir="ltr"
                         inputMode="numeric"
                         value={v.priceToman}
+                        aria-invalid={Boolean(rowErr?.priceToman)}
                         onFocus={selectInputOnFocus}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setSubmitError(null);
                           setVariants(
                             variants.map((x, j) =>
                               j === i ? { ...x, priceToman: normalizeIntegerInput(e.target.value) } : x
                             )
-                          )
-                        }
-                        className="h-9 text-center text-[12px] sm:h-8"
+                          );
+                        }}
+                        className={`h-9 text-center text-[12px] sm:h-8 ${rowErr?.priceToman ? 'border-red-500 ring-1 ring-red-200' : ''}`}
                         placeholder="مثلاً 489000"
                       />
-                      {v.priceToman && (
+                      {rowErr?.priceToman ? (
+                        <p className="mt-0.5 text-[10px] font-bold text-red-600">{rowErr.priceToman}</p>
+                      ) : v.priceToman ? (
                         <p className="mt-0.5 text-[9.5px] font-bold text-brand-700">
                           {formatGroupedDigits(v.priceToman)} تومان
                         </p>
-                      )}
+                      ) : null}
                     </div>
                     <div>
-                      <Label className="mb-1 block text-[10px] text-ink-400">موجودی</Label>
+                      <Label htmlFor={`pf-var-stock-${i}`} className="mb-1 block text-[10px] text-ink-400">
+                        موجودی
+                      </Label>
                       <Input
+                        id={`pf-var-stock-${i}`}
                         type="text"
                         dir="ltr"
                         inputMode="numeric"
@@ -815,30 +962,37 @@ function ProductFormDialog({
                       />
                     </div>
                     <div>
-                      <Label className="mb-1 block text-[10px] text-ink-400">قبل تخفیف</Label>
+                      <Label htmlFor={`pf-var-compare-${i}`} className="mb-1 block text-[10px] text-ink-400">
+                        قبل تخفیف
+                      </Label>
                       <Input
+                        id={`pf-var-compare-${i}`}
                         type="text"
                         dir="ltr"
                         inputMode="numeric"
                         value={v.compareAtPriceToman}
+                        aria-invalid={Boolean(rowErr?.compareAtPriceToman)}
                         onFocus={selectInputOnFocus}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setSubmitError(null);
                           setVariants(
                             variants.map((x, j) =>
                               j === i
                                 ? { ...x, compareAtPriceToman: normalizeIntegerInput(e.target.value) }
                                 : x
                             )
-                          )
-                        }
-                        className="h-9 text-center text-[12px] sm:h-8"
+                          );
+                        }}
+                        className={`h-9 text-center text-[12px] sm:h-8 ${rowErr?.compareAtPriceToman ? 'border-red-500 ring-1 ring-red-200' : ''}`}
                         placeholder="—"
                       />
-                      {v.compareAtPriceToman && (
+                      {rowErr?.compareAtPriceToman ? (
+                        <p className="mt-0.5 text-[10px] font-bold text-red-600">{rowErr.compareAtPriceToman}</p>
+                      ) : v.compareAtPriceToman ? (
                         <p className="mt-0.5 text-[9.5px] font-bold text-ink-400">
                           {formatGroupedDigits(v.compareAtPriceToman)} تومان
                         </p>
-                      )}
+                      ) : null}
                     </div>
                     <button
                       type="button"
@@ -852,7 +1006,8 @@ function ProductFormDialog({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -874,13 +1029,18 @@ function ProductFormDialog({
                     dir="ltr"
                     inputMode="decimal"
                     onFocus={selectInputOnFocus}
+                    aria-invalid={Boolean(activeErrors?.wholesaleWeight)}
                     value={wholesale.weightKg}
-                    onChange={(event) =>
-                      setWholesale({ ...wholesale, weightKg: sanitizeDecimal(event.target.value) })
-                    }
+                    onChange={(event) => {
+                      setSubmitError(null);
+                      setWholesale({ ...wholesale, weightKg: sanitizeDecimal(event.target.value) });
+                    }}
                     placeholder="5"
-                    className="h-9 text-center text-[12px]"
+                    className={`h-9 text-center text-[12px] ${activeErrors?.wholesaleWeight ? 'border-red-500 ring-1 ring-red-200' : ''}`}
                   />
+                  {activeErrors?.wholesaleWeight && (
+                    <p className="mt-0.5 text-[10px] font-bold text-red-600">{activeErrors.wholesaleWeight}</p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="wholesale-price" className="mb-1 block text-xs font-bold">
@@ -892,21 +1052,25 @@ function ProductFormDialog({
                     dir="ltr"
                     inputMode="numeric"
                     onFocus={selectInputOnFocus}
+                    aria-invalid={Boolean(activeErrors?.wholesalePrice)}
                     value={wholesale.pricePerKgToman}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      setSubmitError(null);
                       setWholesale({
                         ...wholesale,
                         pricePerKgToman: normalizeIntegerInput(event.target.value),
-                      })
-                    }
+                      });
+                    }}
                     placeholder="مثلاً 1200000"
-                    className="h-9 text-center text-[12px]"
+                    className={`h-9 text-center text-[12px] ${activeErrors?.wholesalePrice ? 'border-red-500 ring-1 ring-red-200' : ''}`}
                   />
-                  {wholesale.pricePerKgToman && (
+                  {activeErrors?.wholesalePrice ? (
+                    <p className="mt-0.5 text-[10px] font-bold text-red-600">{activeErrors.wholesalePrice}</p>
+                  ) : wholesale.pricePerKgToman ? (
                     <p className="mt-0.5 text-[10px] font-bold text-brand-700">
                       {formatGroupedDigits(wholesale.pricePerKgToman)} تومان
                     </p>
-                  )}
+                  ) : null}
                 </div>
                 <div>
                   <label htmlFor="wholesale-stock" className="mb-1 block text-xs font-bold">
@@ -918,13 +1082,18 @@ function ProductFormDialog({
                     dir="ltr"
                     inputMode="decimal"
                     onFocus={selectInputOnFocus}
+                    aria-invalid={Boolean(activeErrors?.wholesaleStock)}
                     value={wholesale.stockKg}
-                    onChange={(event) =>
-                      setWholesale({ ...wholesale, stockKg: sanitizeDecimal(event.target.value) })
-                    }
+                    onChange={(event) => {
+                      setSubmitError(null);
+                      setWholesale({ ...wholesale, stockKg: sanitizeDecimal(event.target.value) });
+                    }}
                     placeholder="50"
-                    className="h-9 text-center text-[12px]"
+                    className={`h-9 text-center text-[12px] ${activeErrors?.wholesaleStock ? 'border-red-500 ring-1 ring-red-200' : ''}`}
                   />
+                  {activeErrors?.wholesaleStock && (
+                    <p className="mt-0.5 text-[10px] font-bold text-red-600">{activeErrors.wholesaleStock}</p>
+                  )}
                 </div>
               </div>
             )}
@@ -1083,12 +1252,29 @@ function ProductFormDialog({
           )}
         </div>
 
+        {(submitted && validation.list.length > 0) || submitError ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[11.5px] text-red-700"
+          >
+            <div className="mb-1 flex items-center gap-1.5 font-black">
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
+              لطفاً موارد زیر را اصلاح کنید:
+            </div>
+            <ul className="list-disc space-y-0.5 pr-5 font-bold leading-5">
+              {submitted &&
+                validation.list.map((msg, idx) => <li key={idx}>{msg}</li>)}
+              {submitError && <li>{submitError}</li>}
+            </ul>
+          </div>
+        ) : null}
+
         <DialogFooter className="flex-row-reverse gap-2">
           <button
             type="button"
             onClick={() => void save()}
-            disabled={!canSave || saving}
-            className="flex h-10 items-center gap-1.5 rounded-xl bg-brand-600 px-5 text-[12.5px] font-black text-white hover:bg-brand-700 disabled:opacity-40"
+            disabled={saving}
+            className="flex h-10 items-center gap-1.5 rounded-xl bg-brand-600 px-5 text-[12.5px] font-black text-white transition-colors hover:bg-brand-700 disabled:opacity-60"
           >
             {saving && <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden />}
             {isEdit ? 'ذخیره تغییرات' : 'ایجاد محصول'}
