@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, FolderTree, GripVertical, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { AdminShell } from '@/components/admin/AdminShell';
@@ -72,6 +72,20 @@ function CategoriesContent() {
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
 
+  // نگه‌داری refs برای جلوگیری از خواندن state قدیمی در رویدادهای pointer
+  const itemsRef = useRef<AdminCategory[]>([]);
+  const draggedIdRef = useRef<string | null>(null);
+  const dragOverIdRef = useRef<string | null>(null);
+  const savingOrderRef = useRef(false);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
+  useEffect(() => {
+    savingOrderRef.current = savingOrder;
+  }, [savingOrder]);
+
   // همگام‌سازی لیست محلی با پاسخ سرور
   useEffect(() => {
     if (data?.categories) {
@@ -79,28 +93,86 @@ function CategoriesContent() {
     }
   }, [data]);
 
-  const persistOrder = async (nextItems: AdminCategory[], prevItems: AdminCategory[]) => {
+  const persistOrder = useCallback(async (nextItems: AdminCategory[], prevItems: AdminCategory[]) => {
     setItems(nextItems.map((item, idx) => ({ ...item, sortOrder: idx })));
     setSavingOrder(true);
     try {
       await apiPost('/api/admin/categories/reorder', { ids: nextItems.map((c) => c.id) });
-      toast.success('ترتیب نمایش دسته‌بندی‌ها ذخیره شد');
+      toast.success('اولویت نمایش دسته‌بندی‌ها ذخیره شد');
     } catch (e) {
       setItems(prevItems);
       toast.error(mutationError(e));
     } finally {
       setSavingOrder(false);
     }
-  };
+  }, []);
 
-  const handleDrop = (targetId: string) => {
-    const sourceId = draggedId;
+  // پایان/لغو Drag & Drop — سازگار با لمس موبایل و ماوس دسکتاپ
+  const finishPointerDrag = useCallback(() => {
+    const sourceId = draggedIdRef.current;
+    const targetId = dragOverIdRef.current;
+    draggedIdRef.current = null;
+    dragOverIdRef.current = null;
     setDraggedId(null);
     setDragOverId(null);
-    if (!sourceId || sourceId === targetId || savingOrder) return;
-    const fromIndex = items.findIndex((c) => c.id === sourceId);
-    const toIndex = items.findIndex((c) => c.id === targetId);
+
+    if (!sourceId || !targetId || sourceId === targetId || savingOrderRef.current) return;
+    const current = itemsRef.current;
+    const fromIndex = current.findIndex((c) => c.id === sourceId);
+    const toIndex = current.findIndex((c) => c.id === targetId);
     if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return;
+    const nextItems = reorderItems(current, fromIndex, toIndex);
+    void persistOrder(nextItems, current);
+  }, [persistOrder]);
+
+  useEffect(() => {
+    if (!draggedId) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!draggedIdRef.current) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const card = el?.closest<HTMLElement>('[data-category-card-id]');
+      const targetId = card?.dataset.categoryCardId ?? null;
+      if (targetId && targetId !== dragOverIdRef.current) {
+        dragOverIdRef.current = targetId;
+        setDragOverId(targetId);
+      }
+    };
+
+    const onPointerUp = () => finishPointerDrag();
+    const onPointerCancel = () => {
+      draggedIdRef.current = null;
+      dragOverIdRef.current = null;
+      setDraggedId(null);
+      setDragOverId(null);
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+    };
+  }, [draggedId, finishPointerDrag]);
+
+  const startPointerDrag = (e: React.PointerEvent<HTMLButtonElement>, categoryId: string) => {
+    if (savingOrderRef.current) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    draggedIdRef.current = categoryId;
+    dragOverIdRef.current = categoryId;
+    setDraggedId(categoryId);
+    setDragOverId(categoryId);
+  };
+
+  const moveToPosition = (fromIndex: number, targetPosition1Based: number) => {
+    if (savingOrder) return;
+    const clamped = Math.min(items.length, Math.max(1, targetPosition1Based));
+    const toIndex = clamped - 1;
+    if (toIndex === fromIndex) return;
     const nextItems = reorderItems(items, fromIndex, toIndex);
     void persistOrder(nextItems, items);
   };
@@ -125,7 +197,7 @@ function CategoriesContent() {
     <div>
       <PageHeader
         title="دسته‌بندی‌ها"
-        desc="کارت‌ها را بکشید و رها کنید تا ترتیب نمایش در صفحه اول تنظیم شود"
+        desc="با کشیدن دستگیره یا وارد کردن عدد اولویت (۱ = اول)، ترتیب نمایش در فروشگاه را تنظیم کنید"
         action={
           <div className="flex items-center gap-2">
             {savingOrder && (
@@ -151,65 +223,52 @@ function CategoriesContent() {
       ) : error || !data ? (
         <EmptyState icon={FolderTree} title="دریافت دسته‌ها ناموفق بود" hint={error ?? undefined} />
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className={cn('grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3', draggedId && 'select-none')}>
           {items.map((c, index) => {
             const isDragging = draggedId === c.id;
             const isDropTarget = dragOverId === c.id && draggedId !== c.id;
             return (
               <div
                 key={c.id}
-                draggable={!savingOrder}
-                onDragStart={(e) => {
-                  setDraggedId(c.id);
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData('text/plain', c.id);
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = 'move';
-                  if (dragOverId !== c.id) setDragOverId(c.id);
-                }}
-                onDragLeave={() => {
-                  if (dragOverId === c.id) setDragOverId(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  handleDrop(c.id);
-                }}
-                onDragEnd={() => {
-                  setDraggedId(null);
-                  setDragOverId(null);
-                }}
+                data-category-card-id={c.id}
                 className={cn(
                   'rounded-3xl border bg-white p-4 shadow-card transition-all',
                   isDragging
-                    ? 'scale-[0.98] border-brand-300 opacity-45'
+                    ? 'scale-[0.98] border-brand-400 opacity-50 ring-2 ring-brand-300/60'
                     : isDropTarget
-                      ? 'scale-[1.01] border-brand-500 bg-brand-50/40 ring-2 ring-brand-500/30'
+                      ? 'scale-[1.01] border-brand-500 bg-brand-50/40 ring-2 ring-brand-500/40'
                       : 'border-cream-200'
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <div className="flex shrink-0 flex-col items-center gap-1">
-                      <span
+                    <div className="flex shrink-0 flex-col items-center gap-1.5">
+                      <button
+                        type="button"
+                        onPointerDown={(e) => startPointerDrag(e, c.id)}
+                        disabled={savingOrder}
                         className={cn(
-                          'flex h-7 w-7 cursor-grab items-center justify-center rounded-lg text-ink-400 hover:bg-cream-100 hover:text-ink-700 active:cursor-grabbing',
+                          'flex h-9 w-9 touch-none cursor-grab items-center justify-center rounded-xl border border-cream-200 bg-cream-50 text-ink-500 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 active:cursor-grabbing',
                           savingOrder && 'cursor-wait opacity-50'
                         )}
-                        title="برای تغییر ترتیب بکشید و رها کنید"
-                        aria-hidden
+                        title="بکشید و رها کنید تا ترتیب عوض شود (موبایل و دسکتاپ)"
+                        aria-label={`جابه‌جایی «${c.title}» با کشیدن`}
                       >
-                        <GripVertical className="h-4 w-4" />
-                      </span>
-                      <span className="rounded-md bg-cream-100 px-1.5 py-0.5 text-[10px] font-black text-ink-500">
-                        {toFaDigits(index + 1)}
-                      </span>
+                        <GripVertical className="h-4 w-4" aria-hidden />
+                      </button>
+                      <PriorityOrderInput
+                        value={index + 1}
+                        max={items.length}
+                        disabled={savingOrder}
+                        title={c.title}
+                        onCommit={(pos) => moveToPosition(index, pos)}
+                      />
                     </div>
                     {c.imageUrl ? (
                       <img
                         src={c.imageUrl}
                         alt={`دسته ${c.title}`}
+                        draggable={false}
                         className="h-12 w-12 shrink-0 rounded-2xl object-cover"
                       />
                     ) : (
@@ -299,6 +358,68 @@ function CategoriesContent() {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * ورودی عدد اولویت مستقیم روی کارت دسته‌بندی (۱ = اولین نمایش)
+ * با Enter یا خروج از فیلد، دسته به جایگاه جدید منتقل و ذخیره می‌شود.
+ */
+function PriorityOrderInput({
+  value,
+  max,
+  disabled,
+  title,
+  onCommit,
+}: {
+  value: number;
+  max: number;
+  disabled: boolean;
+  title: string;
+  onCommit: (targetPosition1Based: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = () => {
+    const cleaned = normalizeIntegerInput(draft);
+    if (!cleaned) {
+      setDraft(String(value));
+      return;
+    }
+    const num = parseIntOrZero(cleaned);
+    const clamped = Math.min(max, Math.max(1, num || 1));
+    setDraft(String(clamped));
+    if (clamped !== value) {
+      onCommit(clamped);
+    }
+  };
+
+  return (
+    <input
+      type="text"
+      dir="ltr"
+      inputMode="numeric"
+      value={draft}
+      disabled={disabled}
+      onFocus={selectInputOnFocus}
+      onChange={(e) => setDraft(normalizeIntegerInput(e.target.value))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setDraft(String(value));
+          e.currentTarget.blur();
+        }
+      }}
+      title={`اولویت نمایش «${title}» (۱ تا ${toFaDigits(max)}) — عدد را تغییر دهید و Enter بزنید`}
+      aria-label={`اولویت نمایش «${title}»`}
+      className="h-7 w-9 rounded-lg border border-cream-200 bg-cream-50 text-center text-[11px] font-black text-ink-700 outline-none transition-colors focus:border-brand-500 focus:bg-white focus:ring-1 focus:ring-brand-200 disabled:opacity-50"
+    />
   );
 }
 
@@ -443,7 +564,7 @@ function CategoryFormDialog({
           </div>
           <div className="grid grid-cols-2 items-end gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="cf-order">ترتیب نمایش</Label>
+              <Label htmlFor="cf-order">اولویت نمایش (عدد کمتر = اول)</Label>
               <Input
                 id="cf-order"
                 type="text"
