@@ -132,6 +132,7 @@ export function AppShell() {
   // ——— راه‌اندازی اولیه (فاز ۹): احراز هویت → سپس همگام‌سازی سبد ———
   // کاربر واردشده: /api/cart سبد کاربر را می‌خواند (کوکی نشست خودکار ارسال می‌شود)
   useEffect(() => {
+    void useSettingsStore.getState().load();
     void (async () => {
       await useAuthStore.getState().hydrate();
       await useCartStore.getState().refresh();
@@ -216,7 +217,11 @@ export function AppShell() {
         {showSplash && <SplashScreen key="splash" />}
       </AnimatePresence>
 
-      <Header />
+      {top.view === 'home' ? (
+        <Header />
+      ) : (
+        <div className="shrink-0 bg-cream-50 pt-safe" aria-hidden />
+      )}
 
       {/* بنر مجوز اعلان‌ها — بالا، همواره تا فعال‌سازی (درخواست کاربر) */}
       <NotificationBanner />

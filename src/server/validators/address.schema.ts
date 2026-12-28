@@ -12,12 +12,12 @@ import { addressInputSchema } from '@/server/validators/order.schema';
 
 /** POST /api/addresses و PUT /api/addresses/[id] */
 export const saveAddressSchema = addressInputSchema.extend({
-  /** برچسب آدرس — «خانه»، «محل کار» و... */
+  /** نام آدرس — «خانه»، «محل کار» و... */
   title: z
     .string()
     .trim()
-    .min(2, 'برچسب آدرس حداقل ۲ حرف است')
-    .max(30, 'برچسب آدرس حداکثر ۳۰ حرف است'),
+    .min(2, 'نام آدرس حداقل ۲ حرف است')
+    .max(30, 'نام آدرس حداکثر ۳۰ حرف است'),
   /** تنظیم به‌عنوان آدرس پیش‌فرض — پیش‌فرض false؛ اولین آدرس همیشه پیش‌فرض می‌شود */
   isDefault: z.boolean().optional().default(false),
 });

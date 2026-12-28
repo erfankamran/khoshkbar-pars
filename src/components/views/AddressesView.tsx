@@ -354,7 +354,7 @@ export function AddressFormSheet({
     setFormError(null);
     // ——— اعتبارسنجی سبک کلاینت (منبع حقیقت: zod سمت سرور) ———
     if (form.title.trim().length < 2) {
-      setFormError('برچسب آدرس را وارد کنید (مثلاً «خانه»)');
+      setFormError('نام آدرس را وارد کنید (مثلاً «خانه»)');
       return;
     }
     if (form.receiverName.trim().length < 3) {
@@ -462,7 +462,7 @@ export function AddressFormSheet({
             <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-5 py-3">
               <div>
                 <label className={labelCls} htmlFor="ad-title">
-                  برچسب آدرس
+                  نام آدرس
                 </label>
                 <input
                   id="ad-title"
@@ -473,6 +473,28 @@ export function AddressFormSheet({
                   maxLength={30}
                 />
               </div>
+
+              {/* ——— جستجو و پین نقشه تحویل با پر کردن خودکار نشانی ——— */}
+              <AddressMapCard
+                latitude={form.latitude}
+                longitude={form.longitude}
+                onCoordsChange={(lat, lng) =>
+                  setForm((f) => ({ ...f, latitude: lat, longitude: lng }))
+                }
+                onAddressResolved={(addr) =>
+                  setForm((f) => ({
+                    ...f,
+                    latitude: addr.lat.toFixed(6),
+                    longitude: addr.lng.toFixed(6),
+                    province: addr.province || f.province,
+                    city: addr.city || f.city,
+                    fullAddress: addr.fullAddress || f.fullAddress,
+                    postalCode: addr.postalCode || f.postalCode,
+                  }))
+                }
+                ariaLabel="نقشه انتخاب موقعیت دقیق تحویل سفارش"
+              />
+
               <div>
                 <label className={labelCls} htmlFor="ad-name">
                   نام و نام خانوادگی گیرنده
@@ -558,27 +580,6 @@ export function AddressFormSheet({
                   maxLength={300}
                 />
               </div>
-
-              {/* ——— جستجو و پین نقشه تحویل با پر کردن خودکار نشانی ——— */}
-              <AddressMapCard
-                latitude={form.latitude}
-                longitude={form.longitude}
-                onCoordsChange={(lat, lng) =>
-                  setForm((f) => ({ ...f, latitude: lat, longitude: lng }))
-                }
-                onAddressResolved={(addr) =>
-                  setForm((f) => ({
-                    ...f,
-                    latitude: addr.lat.toFixed(6),
-                    longitude: addr.lng.toFixed(6),
-                    province: addr.province || f.province,
-                    city: addr.city || f.city,
-                    fullAddress: addr.fullAddress || f.fullAddress,
-                    postalCode: addr.postalCode || f.postalCode,
-                  }))
-                }
-                ariaLabel="نقشه انتخاب موقعیت دقیق تحویل سفارش"
-              />
 
               <div className="flex items-center gap-3 rounded-2xl border border-cream-200 bg-white px-4 py-3">
                 <div className="min-w-0 flex-1">
