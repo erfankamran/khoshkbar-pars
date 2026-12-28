@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
@@ -127,33 +128,39 @@ export function NotificationBell({ variant }: { variant: BellVariant }) {
         )}
       </button>
 
-      {/* —— اورلی تمام‌صفحه: پس‌زمینهٔ بسته‌کننده + پنل مرکز صفحه ——
-          پنل قبلاً absolute به خود دکمه چسبیده بود و وقتی زنگوله نزدیک لبهٔ
-          چپ (RTL) قرار می‌گرفت، از کادر بیرون می‌زد؛ حالا با flex در مرکز
-          صفحه قرار می‌گیرد و در هیچ عرضی سرریز نمی‌کند. */}
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            key="notif-overlay"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
-            onClick={closePanel}
-          >
-            <motion.div
-              key="notif-panel"
-              initial={{ opacity: 0, y: -8, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.98 }}
-              transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
-              role="dialog"
-              aria-label="اعلان‌ها"
-              aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
-              className="flex max-h-[85dvh] w-[min(88vw,21rem)] flex-col overflow-hidden rounded-3xl border border-cream-200 bg-white shadow-float"
-            >
+      {/* —— اورلی تمام‌صفحه با Portal روی document.body ——
+          هدر پنل مدیریت (backdrop-blur) یک containing block تازه برای position: fixed
+          می‌سازد؛ با createPortal روی body پنل هرگز داخل هدر گیر نمی‌افتد و در حالت
+          مدیریت کمی پایین‌تر از نوار بالا باز می‌شود تا تمام بخش‌ها کامل دیده شوند. */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {open && (
+              <motion.div
+                key="notif-overlay"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                className={`fixed inset-0 z-50 flex justify-center bg-black/40 px-4 ${
+                  isAdmin ? 'items-start pt-20 pb-6 sm:pt-24' : 'items-center py-4'
+                }`}
+                onClick={closePanel}
+              >
+                <motion.div
+                  key="notif-panel"
+                  initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.98 }}
+                  transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
+                  role="dialog"
+                  aria-label="اعلان‌ها"
+                  aria-modal="true"
+                  onClick={(e) => e.stopPropagation()}
+                  className={`flex w-[min(92vw,22rem)] flex-col overflow-hidden rounded-3xl border border-cream-200 bg-white shadow-float ${
+                    isAdmin ? 'max-h-[calc(100dvh-7.5rem)]' : 'max-h-[82dvh]'
+                  }`}
+                >
             {/* سربرگ پنل */}
             <div className="flex items-center justify-between gap-2 border-b border-cream-100 bg-cream-50/60 px-4 py-3">
               <div className="flex items-center gap-2">
@@ -273,7 +280,9 @@ export function NotificationBell({ variant }: { variant: BellVariant }) {
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+          </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 }
