@@ -1,6 +1,6 @@
 import { revalidateTag } from 'next/cache';
 // Separate local/test databases and invalidate earlier cached storefront payloads.
-export const STORE_CACHE_SCOPE = `partners-per-kg-v3:${process.env.DATABASE_URL ?? 'default'}`;
+export const STORE_CACHE_SCOPE = `partners-per-kg-v4:${process.env.DATABASE_URL ?? 'default'}`;
 
 /**
  * برچسب‌های کش لایه خواندن (بازبینی پرفورمنس)
