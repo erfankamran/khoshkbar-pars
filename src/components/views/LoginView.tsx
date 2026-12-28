@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  ChevronRight,
   Eye,
   EyeOff,
   Fingerprint,
@@ -227,39 +228,45 @@ export function LoginView({ redirect }: { redirect?: string }) {
   };
 
   return (
-    <div className="min-h-full">
-      <TopBar title={mode === 'login' ? 'ورود' : 'ثبت‌نام'} />
+    <div className="flex min-h-full flex-col">
+      {/* ——— نوار فشرده: بازگشت + عنوان + سوئیچ ورود/ثبت‌نام بدون اسکرول ——— */}
+      <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-cream-200 bg-cream-50/95 px-3 py-2 backdrop-blur">
+        <button
+          type="button"
+          onClick={back}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white shadow-card transition-transform active:scale-90"
+          aria-label="بازگشت"
+        >
+          <ChevronRight className="h-4.5 w-4.5 text-ink-700" aria-hidden />
+        </button>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[13px] font-black leading-tight text-ink-900">
+            {mode === 'login' ? 'ورود به حساب' : 'ساخت حساب جدید'}
+          </h1>
+          <p className="truncate text-[10px] leading-tight text-ink-500">
+            {mode === 'login'
+              ? 'شماره موبایل و رمز عبور'
+              : 'عضویت سریع با موبایل'}
+          </p>
+        </div>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+          <Lock className="h-4 w-4" strokeWidth={1.8} aria-hidden />
+        </span>
+      </div>
 
       <div
-        className="mx-auto w-full max-w-[400px] px-4 pt-5 pb-8 transition-[padding] duration-200"
-        style={keyboardInset ? { paddingBottom: keyboardInset + 28 } : undefined}
+        className="mx-auto w-full max-w-[380px] px-3.5 pt-2.5 pb-2"
+        style={keyboardInset ? { paddingBottom: Math.min(keyboardInset, 160) } : undefined}
       >
-        {/* ——— هدر ساده و فشرده ——— */}
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
-            <Lock className="h-5 w-5" strokeWidth={1.8} aria-hidden />
-          </span>
-          <div>
-            <h1 className="text-[15px] font-black text-ink-900">
-              {mode === 'login' ? 'ورود به حساب' : 'ساخت حساب جدید'}
-            </h1>
-            <p className="mt-0.5 text-[11.5px] text-ink-500">
-              {mode === 'login'
-                ? 'شماره موبایل و رمز عبور را وارد کنید'
-                : 'سریع و در چند ثانیه عضو شوید'}
-            </p>
-          </div>
-        </div>
-
-        {/* ——— سوئیچ ورود / ثبت‌نام ——— */}
-        <div className="mt-4 grid grid-cols-2 rounded-2xl border border-cream-200 bg-cream-50 p-1">
+        {/* ——— سوئیچ فشرده ورود / ثبت‌نام ——— */}
+        <div className="grid grid-cols-2 rounded-xl border border-cream-200 bg-cream-50 p-0.5">
           <button
             type="button"
             onClick={() => {
               setMode('login');
               setFormError(null);
             }}
-            className={`h-9 rounded-xl text-xs font-black transition-all ${
+            className={`h-8 rounded-lg text-[11.5px] font-black transition-all ${
               mode === 'login'
                 ? 'bg-white text-brand-700 shadow-card'
                 : 'text-ink-500 hover:text-ink-700'
@@ -273,7 +280,7 @@ export function LoginView({ redirect }: { redirect?: string }) {
               setMode('register');
               setFormError(null);
             }}
-            className={`h-9 rounded-xl text-xs font-black transition-all ${
+            className={`h-8 rounded-lg text-[11.5px] font-black transition-all ${
               mode === 'register'
                 ? 'bg-white text-brand-700 shadow-card'
                 : 'text-ink-500 hover:text-ink-700'
@@ -283,11 +290,11 @@ export function LoginView({ redirect }: { redirect?: string }) {
           </button>
         </div>
 
-        {/* ——— فرم استاندارد برای ذخیره خودکار در Google Password Manager ——— */}
+        {/* ——— فرم فشرده و استاندارد برای ذخیره خودکار در Google Password Manager ——— */}
         <form
           method="post"
           action={mode === 'login' ? '/api/auth/login' : '/api/auth/register'}
-          className="mt-4 space-y-3 rounded-3xl border border-cream-200 bg-white p-4 shadow-card"
+          className="mt-2.5 space-y-2 rounded-2xl border border-cream-200 bg-white p-3 shadow-card"
           onSubmit={(e) => {
             e.preventDefault();
             void handleSubmit();
@@ -297,7 +304,7 @@ export function LoginView({ redirect }: { redirect?: string }) {
             <div>
               <label
                 htmlFor="login-fullname"
-                className="mb-1 block text-[11px] font-bold text-ink-600"
+                className="mb-0.5 block text-[10.5px] font-bold text-ink-600"
               >
                 نام و نام خانوادگی (اختیاری)
               </label>
@@ -319,7 +326,7 @@ export function LoginView({ redirect }: { redirect?: string }) {
                 }}
                 placeholder="مثلاً علی رضایی"
                 maxLength={60}
-                className="h-11 w-full rounded-2xl border border-cream-200 bg-cream-50/40 px-3.5 text-[13px] font-bold text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:text-ink-300 focus:border-brand-400 focus:bg-white"
+                className="h-9 w-full rounded-xl border border-cream-200 bg-cream-50/40 px-3 text-[12.5px] font-bold text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:text-ink-300 focus:border-brand-400 focus:bg-white"
               />
             </div>
           )}
@@ -327,7 +334,7 @@ export function LoginView({ redirect }: { redirect?: string }) {
           <div>
             <label
               htmlFor="login-username"
-              className="mb-1 block text-[11px] font-bold text-ink-600"
+              className="mb-0.5 block text-[10.5px] font-bold text-ink-600"
             >
               شماره موبایل
             </label>
@@ -351,14 +358,14 @@ export function LoginView({ redirect }: { redirect?: string }) {
                 }
               }}
               placeholder="09123456789"
-              className="h-12 w-full rounded-2xl border border-cream-200 bg-cream-50/40 px-4 text-center text-sm font-black tracking-widest text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-300 focus:border-brand-400 focus:bg-white"
+              className="h-10 w-full rounded-xl border border-cream-200 bg-cream-50/40 px-3 text-center text-[13px] font-black tracking-widest text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-300 focus:border-brand-400 focus:bg-white"
             />
           </div>
 
           <div>
             <label
               htmlFor="login-password"
-              className="mb-1 block text-[11px] font-bold text-ink-600"
+              className="mb-0.5 block text-[10.5px] font-bold text-ink-600"
             >
               رمز عبور
             </label>
@@ -377,13 +384,13 @@ export function LoginView({ redirect }: { redirect?: string }) {
                 onChange={(e) => setPassword(e.target.value)}
                 onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
                 placeholder={mode === 'register' ? 'حداقل ۶ کاراکتر' : '••••••••'}
-                className="h-12 w-full rounded-2xl border border-cream-200 bg-cream-50/40 px-10 text-center text-sm font-bold text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:text-ink-300 focus:border-brand-400 focus:bg-white"
+                className="h-10 w-full rounded-xl border border-cream-200 bg-cream-50/40 px-9 text-center text-[13px] font-bold text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:text-ink-300 focus:border-brand-400 focus:bg-white"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'}
-                className="absolute top-1/2 left-2.5 -translate-y-1/2 rounded-lg p-1.5 text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-700"
+                className="absolute top-1/2 left-2 -translate-y-1/2 rounded-lg p-1 text-ink-400 transition-colors hover:bg-cream-100 hover:text-ink-700"
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" aria-hidden />
@@ -395,7 +402,7 @@ export function LoginView({ redirect }: { redirect?: string }) {
           </div>
 
           {formError && (
-            <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-center text-[11px] font-bold text-red-600">
+            <p role="alert" className="rounded-lg bg-red-50 px-2.5 py-1.5 text-center text-[10.5px] font-bold text-red-600">
               {formError}
             </p>
           )}
@@ -403,10 +410,10 @@ export function LoginView({ redirect }: { redirect?: string }) {
           <button
             type="submit"
             disabled={submitting}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 text-sm font-black text-white shadow-card transition-all active:scale-[0.98] active:bg-brand-700 disabled:opacity-60"
+            className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-500 text-[13px] font-black text-white shadow-card transition-all active:scale-[0.98] active:bg-brand-700 disabled:opacity-60"
           >
             {submitting ? (
-              <Loader2 className="h-4.5 w-4.5 animate-spin" aria-hidden />
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             ) : mode === 'login' ? (
               'ورود'
             ) : (
@@ -416,24 +423,24 @@ export function LoginView({ redirect }: { redirect?: string }) {
 
           {/* ——— ورود سریع با Passkey (در صورت پشتیبانی مرورگر) ——— */}
           {passkeyReady && (
-            <div className="pt-1">
+            <div>
               <button
                 type="button"
                 onClick={() => void handlePasskeyLogin()}
                 disabled={passkeyBusy || submitting}
-                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50/50 text-[12px] font-bold text-brand-700 transition-all active:scale-[0.98] disabled:opacity-60"
+                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50/50 text-[11.5px] font-bold text-brand-700 transition-all active:scale-[0.98] disabled:opacity-60"
               >
                 {passkeyBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
                 ) : (
                   <>
-                    <Fingerprint className="h-4 w-4" aria-hidden />
+                    <Fingerprint className="h-3.5 w-3.5" aria-hidden />
                     ورود سریع با Passkey
                   </>
                 )}
               </button>
               {passkeyError && (
-                <p role="alert" className="mt-1.5 text-center text-[11px] font-bold text-red-600">
+                <p role="alert" className="mt-1 text-center text-[10.5px] font-bold text-red-600">
                   {passkeyError}
                 </p>
               )}
@@ -441,7 +448,7 @@ export function LoginView({ redirect }: { redirect?: string }) {
           )}
         </form>
 
-        <p className="mt-3 text-center text-[10px] leading-4 text-ink-400">
+        <p className="mt-2 text-center text-[9.5px] leading-4 text-ink-400">
           با ادامه،{' '}
           <button
             type="button"

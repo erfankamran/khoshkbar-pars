@@ -111,45 +111,45 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-brand-950 px-4">
-      <div className="w-full max-w-sm">
+    <div className="flex min-h-[100dvh] items-center justify-center bg-brand-950 px-3.5 py-4">
+      <div className="w-full max-w-[340px]">
         {/* برند */}
-        <div className="mb-6 text-center">
-          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gold-400/15 text-2xl font-black text-gold-300">
+        <div className="mb-3.5 text-center">
+          <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-gold-400/15 text-xl font-black text-gold-300">
             پ
           </span>
-          <h1 className="mt-3 text-lg font-black text-white">پنل مدیریت پارس</h1>
-          <p className="mt-1 text-[11px] text-brand-300">
+          <h1 className="mt-2 text-base font-black text-white">پنل مدیریت پارس</h1>
+          <p className="mt-0.5 text-[10.5px] text-brand-300">
             {needsSetup
               ? 'تنظیم اولیه رمز عبور برای حساب مدیر'
-              : 'ورود با شماره موبایل (نام کاربری) و رمز عبور'}
+              : 'ورود با شماره موبایل و رمز عبور'}
           </p>
         </div>
 
-        <div className="rounded-3xl border border-brand-900 bg-white p-5 shadow-float">
+        <div className="rounded-2xl border border-brand-900 bg-white p-3.5 shadow-float">
           {checking ? (
-            <div className="flex items-center justify-center py-8 text-brand-600">
-              <Loader2 className="h-6 w-6 animate-spin" aria-hidden />
+            <div className="flex items-center justify-center py-6 text-brand-600">
+              <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
             </div>
           ) : (
             <form
               method="post"
               action={needsSetup ? '/api/auth/admin-setup' : '/api/auth/login'}
-              className="space-y-3.5"
+              className="space-y-2.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSubmit();
               }}
             >
               {needsSetup && (
-                <div className="rounded-2xl border border-gold-300 bg-gold-50 px-3 py-2.5 text-[11px] font-bold leading-5 text-gold-900">
+                <div className="rounded-xl border border-gold-300 bg-gold-50 px-2.5 py-2 text-[10.5px] font-bold leading-4 text-gold-900">
                   هنوز رمز عبوری برای مدیر تنظیم نشده است. شماره مدیر و رمز دلخواه خود را وارد کنید (پس از ثبت، این فرم قفل می‌شود).
                 </div>
               )}
 
               <div>
-                <label htmlFor="admin-username" className="mb-1.5 block text-[11px] font-bold text-ink-600">
-                  شماره موبایل مدیر (نام کاربری)
+                <label htmlFor="admin-username" className="mb-1 block text-[10.5px] font-bold text-ink-600">
+                  شماره موبایل مدیر
                 </label>
                 <input
                   id="admin-username"
@@ -162,12 +162,12 @@ export default function AdminLoginPage() {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="09123456789"
-                  className="h-12 w-full rounded-2xl border border-cream-200 bg-cream-50 px-4 text-center text-sm font-black tracking-widest text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-300 focus:border-brand-400"
+                  className="h-10 w-full rounded-xl border border-cream-200 bg-cream-50 px-3 text-center text-[13px] font-black tracking-widest text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-300 focus:border-brand-400"
                 />
               </div>
 
               <div>
-                <label htmlFor="admin-password" className="mb-1.5 block text-[11px] font-bold text-ink-600">
+                <label htmlFor="admin-password" className="mb-1 block text-[10.5px] font-bold text-ink-600">
                   {needsSetup ? 'رمز عبور جدید' : 'رمز عبور'}
                 </label>
                 <div className="relative">
@@ -182,13 +182,13 @@ export default function AdminLoginPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={needsSetup ? 'حداقل ۶ کاراکتر' : '••••••••'}
-                    className="h-12 w-full rounded-2xl border border-cream-200 bg-cream-50 px-10 text-center text-sm font-bold text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:text-ink-300 focus:border-brand-400"
+                    className="h-10 w-full rounded-xl border border-cream-200 bg-cream-50 px-9 text-center text-[13px] font-bold text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:text-ink-300 focus:border-brand-400"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'}
-                    className="absolute top-1/2 left-2.5 -translate-y-1/2 rounded-lg p-1.5 text-ink-400 hover:bg-cream-200/70 hover:text-ink-700"
+                    className="absolute top-1/2 left-2 -translate-y-1/2 rounded-lg p-1 text-ink-400 hover:bg-cream-200/70 hover:text-ink-700"
                   >
                     {showPassword ? (
                       <EyeOff className="h-4 w-4" aria-hidden />
@@ -201,7 +201,7 @@ export default function AdminLoginPage() {
 
               {needsSetup && (
                 <div>
-                  <label htmlFor="admin-password-confirm" className="mb-1.5 block text-[11px] font-bold text-ink-600">
+                  <label htmlFor="admin-password-confirm" className="mb-1 block text-[10.5px] font-bold text-ink-600">
                     تکرار رمز عبور
                   </label>
                   <input
@@ -214,13 +214,13 @@ export default function AdminLoginPage() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="تکرار رمز عبور"
-                    className="h-12 w-full rounded-2xl border border-cream-200 bg-cream-50 px-4 text-center text-sm font-bold text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:text-ink-300 focus:border-brand-400"
+                    className="h-10 w-full rounded-xl border border-cream-200 bg-cream-50 px-3 text-center text-[13px] font-bold text-ink-900 outline-none transition-colors placeholder:font-normal placeholder:text-ink-300 focus:border-brand-400"
                   />
                 </div>
               )}
 
               {error && (
-                <p role="alert" className="text-[11px] font-bold text-red-600">
+                <p role="alert" className="text-[10.5px] font-bold text-red-600">
                   {error}
                 </p>
               )}
@@ -228,10 +228,10 @@ export default function AdminLoginPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 text-sm font-black text-white shadow-card transition-all active:scale-[0.98] disabled:opacity-60"
+                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-600 text-[13px] font-black text-white shadow-card transition-all active:scale-[0.98] disabled:opacity-60"
               >
                 {submitting ? (
-                  <Loader2 className="h-4.5 w-4.5 animate-spin" aria-hidden />
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                 ) : (
                   <>
                     <ShieldCheck className="h-4 w-4" aria-hidden />
@@ -243,7 +243,7 @@ export default function AdminLoginPage() {
           )}
         </div>
 
-        <p className="mt-4 text-center text-[10px] leading-4 text-brand-400">
+        <p className="mt-2.5 text-center text-[9.5px] leading-4 text-brand-400">
           همه تلاش‌های دسترسی در لاگ امنیتی ثبت می‌شود
         </p>
       </div>

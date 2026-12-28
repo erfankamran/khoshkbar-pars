@@ -184,7 +184,7 @@ export function AppShell() {
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const register = () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {
         /* SW اجباری نیست — اپ بدون آن هم کار می‌کند */
       });
     };
@@ -240,8 +240,8 @@ export function AppShell() {
             className="absolute inset-0 overflow-y-auto overscroll-contain no-scrollbar"
           >
             <ViewRenderer route={top} />
-            {/* فاصله امن انتهای اسکرول */}
-            <div className="h-6" aria-hidden />
+            {/* فاصله امن انتهای اسکرول (در صفحه ورود حذف می‌شود تا اسکرول نخورد) */}
+            {top.view !== 'login' && <div className="h-6" aria-hidden />}
           </motion.div>
         </AnimatePresence>
       </main>
