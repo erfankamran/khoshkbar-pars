@@ -11,27 +11,37 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiUpload } from '@/lib/api-client';
+import {
+  ACCEPTED_IMAGE_ATTR,
+  formatUploadSummaryFa,
+  isAcceptedImageFile,
+  MAX_ADMIN_UPLOAD_MB,
+  type UploadedMediaSummary,
+} from '@/lib/image-upload';
+import { toFaDigits } from '@/lib/fa';
 import { mutationError } from '@/components/admin/kit';
 import { cn } from '@/lib/utils';
 
 /**
- * فیلد آپلود تصویر — نسخه ۲ (درخواست کاربر: زیباتر و کاربردی‌تر)
+ * فیلد آپلود تصویر — نسخه ۲ (فشرده‌سازی و تبدیل خودکار به WebP)
  *
  * - Drag & Drop + کلیک برای انتخاب — با بازخورد بصری حالت کشیدن
  * - پیش‌نمایش بزرگ با نسبت مشخص (مربع برای دسته/محصول، عریض برای بنر)
- * - حین آپلود: لایه تار + اسپینر؛ پس از موفقیت: نشان تأیید کوتاه
- * - پوشه‌بندی دسته‌محور روی دیسک: storage/media/<kind>/<سال>/<ماه>/
- * - والد مقدار url را نگه می‌دارد و با «ذخیرهٔ تغییرات» همیشگی می‌شود
- * - حذف: فقط مقدار پاک می‌شود (فایل روی دیسک immutable است و ممکن است
- *   در جای دیگر مرجع باشد)
+ * - حین آپلود: لایه تار + اسپینر؛ پس از موفقیت: نشان تأیید + گزارش کاهش حجم
+ * - پوشه‌بندی دسته‌محور: storage/media/<kind>/<سال>/<ماه>/ یا Vercel Blob
  */
 
 interface UploadResp {
-  media: { filePath: string; url: string; mime: string; bytes: number };
+  media: UploadedMediaSummary & {
+    filePath: string;
+    url: string;
+    mime: string;
+    bytes: number;
+  };
 }
 
-const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
-const MAX_MB = 5;
+const ACCEPT = ACCEPTED_IMAGE_ATTR;
+const MAX_MB = MAX_ADMIN_UPLOAD_MB;
 
 export type UploadAspect = 'square' | 'wide' | 'avatar';
 
@@ -72,12 +82,12 @@ export function MediaUploadField({
   const onFile = useCallback(
     async (file: File | undefined) => {
       if (!file) return;
-      if (!ACCEPT.split(',').includes(file.type)) {
+      if (!isAcceptedImageFile(file)) {
         toast.error('فرمت پذیرفته‌شده: PNG، JPG، WebP یا GIF');
         return;
       }
       if (file.size > MAX_MB * 1024 * 1024) {
-        toast.error(`حجم فایل بیش از ${MAX_MB} مگابایت است`);
+        toast.error(`حجم فایل بیش از ${toFaDigits(MAX_MB)} مگابایت است`);
         return;
       }
       setUploading(true);
@@ -90,7 +100,7 @@ export function MediaUploadField({
         onChange(data.media.url);
         setJustDone(true);
         toast.success(
-          `تصویر در پوشه «${kind}» ذخیره شد — با «ذخیرهٔ تغییرات» همیشگی می‌شود`
+          `${formatUploadSummaryFa(data.media)} — با «ذخیرهٔ تغییرات» نهایی می‌شود`
         );
         setTimeout(() => setJustDone(false), 2200);
       } catch (e) {
@@ -222,7 +232,7 @@ export function MediaUploadField({
                 </span>
                 <span className="flex items-center gap-1 text-[10px] text-ink-400">
                   <ImageIcon className="h-3 w-3" aria-hidden />
-                  {emptyHint || `PNG / JPG / WebP — تا ${MAX_MB} مگابایت`}
+                  {emptyHint || `PNG / JPG / WebP — تا ${toFaDigits(MAX_MB)} مگابایت (تبدیل خودکار به WebP)`}
                 </span>
               </>
             )}

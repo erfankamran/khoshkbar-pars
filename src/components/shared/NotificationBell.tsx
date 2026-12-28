@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
@@ -9,10 +10,17 @@ import {
   ShoppingCart,
   ShoppingBag,
   Truck,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
 import { toFaDigits } from '@/lib/fa';
+import {
+  isNotificationSoundEnabled,
+  playNotificationSound,
+  setNotificationSoundEnabled,
+} from '@/lib/notification-sound';
 import { timeAgoFa, useNotificationCenter } from '@/hooks/use-notification-center';
 import { useAuthStore } from '@/stores/auth-store';
 import { useRouterStore } from '@/stores/router-store';
@@ -48,6 +56,24 @@ export function NotificationBell({ variant }: { variant: BellVariant }) {
   const user = useAuthStore((s) => s.user);
   const pushView = useRouterStore((s) => s.push);
   const navigate = useNotificationNavigation(!isAdmin);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  useEffect(() => {
+    setSoundEnabled(isNotificationSoundEnabled());
+    const onChanged = (event: Event) => {
+      const next = (event as CustomEvent<boolean>).detail;
+      setSoundEnabled(Boolean(next));
+    };
+    window.addEventListener('pars:notif-sound-changed', onChanged);
+    return () => window.removeEventListener('pars:notif-sound-changed', onChanged);
+  }, []);
+
+  const toggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    setNotificationSoundEnabled(next);
+    if (next) playNotificationSound(true);
+  };
 
   const {
     items,
@@ -134,7 +160,24 @@ export function NotificationBell({ variant }: { variant: BellVariant }) {
                 <Bell className="h-4 w-4 text-brand-500" aria-hidden />
                 <p className="text-[13px] font-black text-ink-900">اعلان‌ها</p>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={toggleSound}
+                  aria-label={soundEnabled ? 'بی‌صدا کردن اعلان‌ها' : 'فعال کردن صدای اعلان‌ها'}
+                  title={soundEnabled ? 'صدای اعلان فعال است' : 'صدای اعلان خاموش است'}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+                    soundEnabled
+                      ? 'text-brand-600 hover:bg-brand-50'
+                      : 'text-ink-400 hover:bg-cream-100'
+                  }`}
+                >
+                  {soundEnabled ? (
+                    <Volume2 className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <VolumeX className="h-4 w-4" aria-hidden />
+                  )}
+                </button>
                 {items.some((i) => !i.isRead) && (
                   <button
                     type="button"

@@ -1,5 +1,19 @@
 import { PrismaClient } from '@prisma/client'
 
+/**
+ * اتصال مرکزی دیتابیس فروشگاه پارس (PostgreSQL / Neon)
+ *
+ * ترتیب اولویت متغیر محیطی:
+ * 1. DATABASE_URL
+ * 2. POSTGRES_PRISMA_URL
+ * 3. POSTGRES_URL
+ *
+ * نمونهٔ PrismaClient روی globalThis کش می‌شود تا در محیط توسعه (reload)
+ * و در توابع serverless روی Vercel، اتصال اضافه ساخته نشود.
+ * اگر هنوز آدرس PostgreSQL تنظیم نشده باشد (مثلاً پیش‌نمایش بدون DB)،
+ * یک نسخهٔ جایگزین بی‌خطر (mock) برگردانده می‌شود تا سرور کرش نکند.
+ */
+
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
 }
@@ -21,24 +35,53 @@ function createMockDb(): PrismaClient {
     findMany: async () => [],
     findFirst: async () => null,
     findUnique: async () => null,
+    findFirstOrThrow: async () => {
+      throw new Error('[db] دیتابیس متصل نیست (mock mode)')
+    },
+    findUniqueOrThrow: async () => {
+      throw new Error('[db] دیتابیس متصل نیست (mock mode)')
+    },
     count: async () => 0,
     groupBy: async () => [],
     aggregate: async () => ({ _count: 0, _sum: {}, _avg: {}, _min: {}, _max: {} }),
     create: async (d: { data?: unknown }) => d?.data ?? {},
+    createMany: async (d: { data?: unknown[] }) => ({
+      count: Array.isArray(d?.data) ? d.data.length : 0,
+    }),
+    createManyAndReturn: async (d: { data?: unknown[] }) =>
+      Array.isArray(d?.data) ? d.data : [],
     update: async (d: { data?: unknown }) => d?.data ?? {},
     upsert: async (d: { create?: unknown }) => d?.create ?? {},
     delete: async () => ({}),
     deleteMany: async () => ({ count: 0 }),
     updateMany: async () => ({ count: 0 }),
   }
-  return new Proxy({}, {
-    get: (_target, prop) =>
-      prop === '$transaction'
-        ? async (arg: unknown) => (typeof arg === 'function' ? arg(createMockDb()) : [])
-        : prop === '$queryRaw' || prop === '$executeRaw'
-          ? async () => []
-          : noOp,
-  }) as unknown as PrismaClient
+
+  const proxy = new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        if (prop === '$transaction') {
+          return async (arg: unknown) => {
+            if (typeof arg === 'function') return arg(proxy)
+            if (Array.isArray(arg)) return Promise.all(arg)
+            return []
+          }
+        }
+        if (prop === '$queryRaw' || prop === '$queryRawUnsafe') {
+          return async () => []
+        }
+        if (prop === '$executeRaw' || prop === '$executeRawUnsafe') {
+          return async () => 0
+        }
+        if (prop === '$connect' || prop === '$disconnect') {
+          return async () => undefined
+        }
+        return noOp
+      },
+    }
+  )
+  return proxy as unknown as PrismaClient
 }
 
 function createPrismaClient(): PrismaClient {
@@ -66,4 +109,5 @@ function createPrismaClient(): PrismaClient {
 
 export const db = globalForPrisma.prisma ?? createPrismaClient()
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db
+// کش singleton در محیط توسعه و توابع warm serverless
+globalForPrisma.prisma = db

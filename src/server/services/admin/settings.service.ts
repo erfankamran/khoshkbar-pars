@@ -2,7 +2,12 @@ import { revalidateStoreCache, CACHE_TAGS } from '@/server/lib/cache-tags';
 import { db } from '@/lib/db';
 import { BRAND } from '@/lib/config';
 import { ApiError } from '@/server/lib/api';
-import { GATEWAY_PROVIDERS, SETTING_KEYS, settingsUpdateSchema } from '@/server/validators/admin.schema';
+import {
+  GATEWAY_PROVIDERS,
+  SETTING_KEYS,
+  isSafeImageUrl,
+  settingsUpdateSchema,
+} from '@/server/validators/admin.schema';
 import {
   DEFAULT_SHIPPING_METHODS,
   serializeShippingMethods,
@@ -68,8 +73,8 @@ const STORE_TEXT_KEYS: Record<string, { max: number; label: string }> = {
   'store.address': { max: 300, label: 'نشانی پستی فروشگاه' },
   'store.postalCode': { max: 16, label: 'کدپستی فروشگاه' },
 };
-/** لوگو: فقط مسیر داخلی (فایل آپلودی /api/media/...) یا نشانی http(s) */
-const LOGO_URL_RE = /^(https?:\/\/|\/api\/media\/|\/)/i;
+/** لوگو: فقط مسیر نسبی داخلی یا نشانی http(s) معتبر — رد // و پروتکل‌های ناامن */
+const isSafeLogoUrl = isSafeImageUrl;
 
 /** همه تنظیمات شناخته‌شده با مقدار فعلی — Expected queries: ۱ */
 export async function listAdminSettings() {
@@ -226,8 +231,6 @@ function defaultDescription(key: string): string {
 
 /** ذخیره دسته‌ای مقادیر — فقط کلیدهای whitelist؛ مقدار نامعتبر → 400 */
 export async function updateAdminSettings(input: SettingsUpdateInput) {
-  revalidateStoreCache(CACHE_TAGS.BRAND);
-
   const entries = Object.entries(input.values);
   if (entries.length === 0) {
     throw new ApiError(400, 'VALIDATION', 'مقداری برای ذخیره ارسال نشده است');
@@ -282,7 +285,7 @@ export async function updateAdminSettings(input: SettingsUpdateInput) {
       if (text.length > BRAND_TEXT_KEYS[key].max) {
         throw new ApiError(400, 'VALIDATION', 'نشانی لوگو بیش از حد طول مجاز است');
       }
-      if (text !== '' && !LOGO_URL_RE.test(text)) {
+      if (text !== '' && !isSafeLogoUrl(text)) {
         throw new ApiError(400, 'VALIDATION', 'نشانی لوگو باید مسیر داخلی یا http(s) باشد');
       }
       upserts.push({ key, value: text });
@@ -352,5 +355,7 @@ export async function updateAdminSettings(input: SettingsUpdateInput) {
     )
   );
 
+  // ابطال کش برند فقط پس از موفقیت تراکنش دیتابیس
+  revalidateStoreCache(CACHE_TAGS.BRAND);
   return { updated: upserts.map((u) => u.key) };
 }

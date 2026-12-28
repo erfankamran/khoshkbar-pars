@@ -10,7 +10,7 @@
  *
  * نسخه کش با هر تغییر این فایل باید bump شود.
  */
-const VERSION = 'pars-pwa-v6-private-pricing';
+const VERSION = 'pars-pwa-v8-cache-reset';
 const OFFLINE_URL = '/offline.html';
 
 // برند assets واقعاً تغییرناپذیر — Cache-First امن
@@ -40,6 +40,20 @@ self.addEventListener('activate', (event) => {
       await self.clients.claim();
     })()
   );
+});
+
+// امکان پاک‌سازی دستی همه کش‌ها از کلاینت (بدون دست‌زدن به نشست و سبد خرید)
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CLEAR_ALL_CACHES') {
+    event.waitUntil(
+      (async () => {
+        const names = await caches.keys();
+        await Promise.all(names.map((n) => caches.delete(n)));
+        const cache = await caches.open(VERSION);
+        await cache.add(OFFLINE_URL);
+      })()
+    );
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -117,16 +131,27 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      dir: 'rtl',
-      lang: 'fa',
-      icon: '/icons/icon-192.png',
-      badge: '/icons/maskable-192.png',
-      tag: payload.tag ?? 'pars-notification',
-      renotify: false,
-      data: { url: payload.url ?? '/' },
-    })
+    (async () => {
+      await self.registration.showNotification(payload.title, {
+        body: payload.body,
+        dir: 'rtl',
+        lang: 'fa',
+        icon: '/icons/icon-192.png',
+        badge: '/icons/maskable-192.png',
+        tag: payload.tag ?? 'pars-notification',
+        renotify: true,
+        silent: false,
+        vibrate: [180, 90, 180],
+        data: { url: payload.url ?? '/' },
+      });
+      const clientList = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const client of clientList) {
+        client.postMessage({ type: 'pars:push-received', payload });
+      }
+    })()
   );
 });
 

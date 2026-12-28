@@ -7,23 +7,31 @@ import {
   apiDelete,
   apiPatch,
   apiPost,
+  apiUpload,
   ApiClientError,
-  readStoredSessionToken,
 } from '@/lib/api-client';
+import { isVercelBlobUrl } from '@/lib/avatars';
 import { toFaDigits } from '@/lib/fa';
+import {
+  ACCEPTED_IMAGE_ATTR,
+  formatUploadSummaryFa,
+  isAcceptedImageFile,
+  MAX_ADMIN_UPLOAD_MB,
+  type UploadedMediaSummary,
+} from '@/lib/image-upload';
 import type { AdminProductDetailDTO } from '@/server/services/admin/catalog-admin.service';
 
 /**
  * پنل مدیریت تصاویر محصول (فاز ۱۱.۲)
  *
- * - آپلود واقعی فایل (POST /api/admin/upload — ماجیک‌نمبر + سقف ۲MB سمت سرور)
- *   و URL دستی از فایل‌های موجود /public (با بررسی وجود فایل سمت سرور)
+ * - آپلود واقعی فایل (POST /api/admin/media با تبدیل و فشرده‌سازی خودکار به WebP)
+ *   و URL دستی از فایل‌های موجود /public یا Vercel Blob
  * - پس از آپلود موفق، مسیر برگشتی در فیلد «مسیر تصویر» می‌نشیند تا ادمین
  *   متن جایگزین/ترتیب را تعیین و «افزودن» را بزند
  * - ترتیب نمایش با sortOrder (کوچک‌تر جلوتر) — همان ترتیب گالری فروشگاه
  */
 
-const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // هم‌سقف با سرور — بازخورد فوری بدون رفت‌وبرگشت
+const MAX_UPLOAD_BYTES = MAX_ADMIN_UPLOAD_MB * 1024 * 1024;
 
 interface Props {
   product: AdminProductDetailDTO;
@@ -41,42 +49,28 @@ export function ImagesPanel({ product, onChanged }: Props) {
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // آپلود فایل از سیستم کاربر — اعتبارسنجی واقعی (ماجیک‌نمبر) سمت سرور است؛
-  // چک حجم/پسوند اینجا فقط برای بازخورد فوری و جلوگیری از آپلود بیهوده است
+  // آپلود فایل از سیستم کاربر — اعتبارسنجی واقعی (magic bytes) و فشرده‌سازی WebP سمت سرور است
   const upload = async (file: File) => {
-    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
-      toast.error('فقط فایل JPG یا PNG یا WebP پذیرفته می‌شود');
+    if (!isAcceptedImageFile(file)) {
+      toast.error('فرمت مجاز: JPG، PNG، WebP یا GIF');
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      toast.error('حجم فایل بیشتر از سقف ۲ مگابایت است');
+      toast.error(`حجم فایل بیشتر از سقف ${toFaDigits(MAX_ADMIN_UPLOAD_MB)} مگابایت است`);
       return;
     }
     setUploading(true);
     try {
       const form = new FormData();
       form.append('file', file);
-      const token = readStoredSessionToken();
-      const res = await fetch('/api/admin/upload', {
-        method: 'POST',
-        body: form,
-        headers: {
-          // فال‌بک نشست همان api-client — در iframe بی‌کوکی هم ادمین می‌ماند
-          ...(token ? { 'x-pars-session': token } : {}),
-        },
-      });
-      const body = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        data?: { url: string };
-        error?: { message?: string };
-      } | null;
-      if (!res.ok || !body?.ok || !body.data?.url) {
-        throw new Error(body?.error?.message ?? 'آپلود ناموفق بود');
-      }
-      setUrl(body.data.url);
-      toast.success('فایل آپلود شد — اکنون «افزودن» را بزنید');
+      form.append('kind', 'products');
+      const data = await apiUpload<{
+        media: UploadedMediaSummary & { url: string };
+      }>('/api/admin/media', form);
+      setUrl(data.media.url);
+      toast.success(`${formatUploadSummaryFa(data.media)} — اکنون «افزودن» را بزنید`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'آپلود ناموفق بود');
+      toast.error(e instanceof ApiClientError ? e.message : 'آپلود ناموفق بود');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -85,8 +79,9 @@ export function ImagesPanel({ product, onChanged }: Props) {
 
   const add = async () => {
     const cleanUrl = url.trim();
-    if (!/^\/[A-Za-z0-9._\-/]+\.(webp|png|jpg|jpeg)$/i.test(cleanUrl)) {
-      toast.error('مسیر تصویر باید نسبی باشد — مثال: /images/products/pistachio.webp');
+    const isRelativeValid = /^\/[A-Za-z0-9._\-/]+\.(webp|png|jpg|jpeg|gif)$/i.test(cleanUrl);
+    if (!isRelativeValid && !isVercelBlobUrl(cleanUrl)) {
+      toast.error('مسیر تصویر معتبر نیست — مثال: /images/products/pistachio.webp یا فایل آپلودشده');
       return;
     }
     setBusy(true);
@@ -159,7 +154,7 @@ export function ImagesPanel({ product, onChanged }: Props) {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept={ACCEPTED_IMAGE_ATTR}
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -178,22 +173,22 @@ export function ImagesPanel({ product, onChanged }: Props) {
             ) : (
               <FileUp className="h-3.5 w-3.5" aria-hidden />
             )}
-            {uploading ? 'در حال آپلود…' : 'آپلود فایل جدید'}
+            {uploading ? 'در حال فشرده‌سازی و آپلود…' : 'آپلود فایل جدید'}
           </button>
           <span className="text-[10px] text-ink-400">
-            JPG / PNG / WebP — حداکثر {toFaDigits(2)} مگابایت
+            JPG / PNG / WebP / GIF — تا {toFaDigits(MAX_ADMIN_UPLOAD_MB)} مگابایت (تبدیل خودکار به WebP)
           </span>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_180px_100px_auto]">
           <div>
             <span className="mb-1 block text-[10px] font-bold text-ink-500">
-              مسیر تصویر (نسبی از /public) *
+              مسیر تصویر (آپلودی یا نسبی از /public) *
             </span>
             <input
               dir="ltr"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder="/uploads/… یا /images/products/pistachio.webp"
+              placeholder="/api/media/products/… یا /images/products/pistachio.webp"
               className={`${inputCls} text-left`}
             />
           </div>

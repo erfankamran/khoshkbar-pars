@@ -120,8 +120,6 @@ async function assertSlugFree(slug: string, excludeId?: string) {
 
 /** ساخت محصول + واریانت‌ها + تصاویر در یک تراکنش */
 export async function createAdminProduct(input: ProductCreateInput) {
-  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
-
   await assertCategoryExists(input.categoryId);
   await assertSlugFree(input.slug);
 
@@ -161,6 +159,7 @@ export async function createAdminProduct(input: ProductCreateInput) {
     },
     select: { id: true, slug: true },
   });
+  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
   return { product };
 }
 
@@ -190,8 +189,6 @@ function wholesaleVariantData(value: NonNullable<ProductCreateInput['wholesale']
  * (Restrict) → غیرفعال می‌شود.
  */
 export async function updateAdminProduct(id: string, input: ProductUpdateInput) {
-  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
-
   const current = await db.product.findUnique({
     where: { id },
     select: {
@@ -306,6 +303,7 @@ export async function updateAdminProduct(id: string, input: ProductUpdateInput) 
     });
   });
 
+  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
   return { product: updated };
 }
 
@@ -314,8 +312,6 @@ export async function updateAdminProduct(id: string, input: ProductUpdateInput) 
  * ممکن نیست → 409 با پیشنهاد غیرفعال‌سازی. نظرات/علاقه‌مندی/سبد Cascade می‌شوند.
  */
 export async function deleteAdminProduct(id: string) {
-  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
-
   const product = await db.product.findUnique({
     where: { id },
     select: { id: true, title: true, _count: { select: { orderItems: true } } },
@@ -329,5 +325,6 @@ export async function deleteAdminProduct(id: string) {
     );
   }
   await db.product.delete({ where: { id } });
+  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
   return { deleted: product.title };
 }

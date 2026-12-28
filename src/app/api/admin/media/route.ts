@@ -29,13 +29,11 @@ export async function GET(req: NextRequest) {
  * ورودی: multipart/form-data
  *  - file: تصویر (اجباری)
  *  - kind: پوشهٔ دسته‌محور اختیاری — products | banners | categories |
- *          stories | brand | content (پیش‌فرض general)
- * خروجی: { media: { filePath, url, mime, bytes } } — url برای نمایش:
- *   /api/media/<kind>/<yyyy>/<mm>/<uuid>.<ext>
+ *          stories | brand | content | avatars (پیش‌فرض general)
+ * خروجی: { media: { filePath, url, mime, bytes, width, height, originalBytes, savingsPercent, convertedToWebp } }
  *
- * امنیت: requireAdmin + سقف حجم + تشخیص MIME از magic bytes + نام UUID امن.
- * فایل‌های آپلودی در Storage پایدار (خارج از Build Output) با پوشه‌بندی مرتب
- * ذخیره می‌شوند: storage/media/<kind>/<سال>/<ماه>/
+ * امنیت و بهینه‌سازی: requireAdmin + سقف حجم + تشخیص MIME از magic bytes +
+ * تغییر اندازه/فشرده‌سازی و تبدیل خودکار به WebP با sharp + نام UUID امن.
  */
 export async function POST(req: NextRequest) {
   try {

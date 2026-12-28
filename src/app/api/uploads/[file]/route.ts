@@ -32,12 +32,19 @@ export async function GET(
     return new Response('Not found', { status: 404 });
   }
   try {
-    const buf = await readFile(path.join(process.cwd(), 'uploads', file));
+    const uploadsRoot = path.resolve(process.cwd(), 'uploads');
+    const resolved = path.resolve(uploadsRoot, file);
+    if (!resolved.startsWith(uploadsRoot + path.sep)) {
+      return new Response('Not found', { status: 404 });
+    }
+    const buf = await readFile(resolved);
     const ext = file.split('.').pop() as keyof typeof TYPES;
     return new Response(new Uint8Array(buf), {
       headers: {
         'Content-Type': TYPES[ext],
         'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': 'inline',
         'x-pars-uploads': 'route',
       },
     });

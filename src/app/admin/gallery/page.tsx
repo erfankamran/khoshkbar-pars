@@ -17,14 +17,20 @@ import { EmptyState, PageHeader, Pill, Toolbar, mutationError } from '@/componen
 import { useApi } from '@/hooks/use-api';
 import { apiDelete, apiUpload } from '@/lib/api-client';
 import { formatJalaliDate } from '@/lib/jalali';
+import {
+  ACCEPTED_IMAGE_ATTR,
+  isAcceptedImageFile,
+  MAX_ADMIN_UPLOAD_MB,
+  type UploadedMediaSummary,
+} from '@/lib/image-upload';
 import { toFaDigits } from '@/lib/fa';
 import { cn } from '@/lib/utils';
 
 /**
  * گالری رسانه (درخواست کاربر) — گردآوری و مدیریت همه تصاویر آپلودشده
  *
- * - فهرست کامل فایل‌های storage/media با بندانگشتی، حجم و تاریخ
- * - آپلود چندتایی با کشیدن/انتخاب فایل + انتخاب پوشهٔ مقصد (kind)
+ * - فهرست کامل فایل‌های storage/media یا Vercel Blob با بندانگشتی، حجم و تاریخ
+ * - آپلود چندتایی با کشیدن/انتخاب فایل + تبدیل و فشرده‌سازی خودکار به WebP
  * - کپی نشانی تصویر برای استفاده در متن‌ها و بلوک‌های صفحه‌ساز
  * - حذف با تأیید — اگر تصویر در بخشی در حال استفاده باشد سرور جلوی حذف را می‌گیرد (۴۰۹)
  */
@@ -51,12 +57,13 @@ const KIND_LABELS: Record<string, string> = {
   stories: 'استوری‌ها',
   brand: 'برند',
   content: 'محتوا و وبلاگ',
+  avatars: 'آواتار کاربران',
 };
 
 const UPLOAD_KINDS = ['general', 'products', 'banners', 'categories', 'stories', 'brand', 'content'] as const;
 
-const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
-const MAX_MB = 5;
+const ACCEPT = ACCEPTED_IMAGE_ATTR;
+const MAX_MB = MAX_ADMIN_UPLOAD_MB;
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${toFaDigits((bytes / (1024 * 1024)).toFixed(1))} مگ`;
@@ -85,35 +92,60 @@ function GalleryContent() {
   const kinds = Array.from(new Set(files.map((f) => f.kind)));
   const visible = filter === 'all' ? files : files.filter((f) => f.kind === filter);
 
-  // ——— آپلود چندتایی ———
+  // ——— آپلود چندتایی با فشرده‌سازی خودکار WebP ———
   const onFiles = async (list: FileList | null) => {
     if (!list || list.length === 0) return;
     setUploading(true);
     let okCount = 0;
     let failCount = 0;
+    let totalOriginal = 0;
+    let totalFinal = 0;
+    let lastError = '';
+
     for (const file of Array.from(list)) {
-      if (!ACCEPT.split(',').includes(file.type) || file.size > MAX_MB * 1024 * 1024) {
+      if (!isAcceptedImageFile(file)) {
         failCount += 1;
+        lastError = 'فرمت فایل پشتیبانی نمی‌شود';
+        continue;
+      }
+      if (file.size > MAX_MB * 1024 * 1024) {
+        failCount += 1;
+        lastError = `حجم فایل بیش از ${toFaDigits(MAX_MB)} مگابایت است`;
         continue;
       }
       try {
         const form = new FormData();
         form.append('file', file);
         form.append('kind', uploadKind);
-        await apiUpload('/api/admin/media', form);
+        const res = await apiUpload<{ media: UploadedMediaSummary }>('/api/admin/media', form);
         okCount += 1;
-      } catch {
+        totalOriginal += res.media.originalBytes ?? file.size;
+        totalFinal += res.media.bytes;
+      } catch (e) {
         failCount += 1;
+        lastError = mutationError(e);
       }
     }
     setUploading(false);
     if (inputRef.current) inputRef.current.value = '';
+    const savedPct =
+      totalOriginal > 0 && totalFinal < totalOriginal
+        ? Math.round(((totalOriginal - totalFinal) / totalOriginal) * 100)
+        : 0;
+    const savingsNote = savedPct > 0 ? ` — ${toFaDigits(savedPct)}٪ کاهش حجم` : '';
+
     if (okCount > 0 && failCount === 0) {
-      toast.success(`${toFaDigits(okCount)} تصویر در پوشهٔ «${KIND_LABELS[uploadKind] ?? uploadKind}» ذخیره شد`);
+      toast.success(
+        `${toFaDigits(okCount)} تصویر به WebP تبدیل و ذخیره شد${savingsNote}`
+      );
     } else if (okCount > 0) {
-      toast.warning(`${toFaDigits(okCount)} موفق، ${toFaDigits(failCount)} ناموفق (فرمت یا حجم نامعتبر)`);
+      toast.warning(
+        `${toFaDigits(okCount)} موفق${savingsNote}، ${toFaDigits(failCount)} ناموفق${lastError ? ` (${lastError})` : ''}`
+      );
     } else {
-      toast.error(`آپلود ناموفق — فرمت مجاز: PNG/JPG/WebP/GIF تا ${MAX_MB} مگابایت`);
+      toast.error(
+        lastError || `آپلود ناموفق — فرمت مجاز: PNG/JPG/WebP/GIF تا ${toFaDigits(MAX_MB)} مگابایت`
+      );
     }
     reload();
   };

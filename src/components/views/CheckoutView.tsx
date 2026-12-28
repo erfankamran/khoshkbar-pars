@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Banknote,
   CreditCard,
@@ -16,10 +16,12 @@ import {
 import { toast } from 'sonner';
 import { TopBar } from '@/components/shared/TopBar';
 import { EmptyState, ErrorState } from '@/components/shared/States';
+import { AddressMapCard } from '@/components/shared/AddressMapCard';
 import { AddressFormSheet } from './AddressesView';
 import { formatPrice, toEnDigits, toFaDigits } from '@/lib/fa';
 import { normalizePhone } from '@/lib/phone';
 import { savePasswordCredential } from '@/lib/credential-client';
+import type { GeocodeAddress } from '@/lib/geocode';
 import {
   apiPost,
   ApiClientError,
@@ -29,6 +31,7 @@ import type { AddressDTO } from '@/server/services/address.service';
 import type { OrderDTO } from '@/server/services/order.service';
 import type { ShippingMethod } from '@/server/services/shipping.service';
 import { useApi } from '@/hooks/use-api';
+import { useKeyboardViewport } from '@/hooks/use-keyboard-viewport';
 import { useAuthStore, type AuthUser } from '@/stores/auth-store';
 import { useCartStore, type CartDTO } from '@/stores/cart-store';
 import { useRouterStore } from '@/stores/router-store';
@@ -114,6 +117,21 @@ export function CheckoutView() {
   const [showGuestPassword, setShowGuestPassword] = useState(false);
   const [guestBusy, setGuestBusy] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
+
+  // ——— فوکوس خودکار و تنظیم فضا هنگام باز شدن کیبورد موبایل ———
+  const { keyboardInset, scrollFieldIntoView } = useKeyboardViewport();
+  const guestNameRef = useRef<HTMLInputElement>(null);
+  const guestPhoneRef = useRef<HTMLInputElement>(null);
+  const guestPasswordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!authHydrated || user) return;
+    const timer = window.setTimeout(() => {
+      const target = guestMode === 'register' ? guestNameRef.current : guestPhoneRef.current;
+      target?.focus({ preventScroll: true });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [authHydrated, user, guestMode]);
 
   const submitGuestAuth = async () => {
     setGuestError(null);
@@ -243,7 +261,26 @@ export function CheckoutView() {
 
   const set = (key: keyof typeof form) => (value: string) => {
     if (key !== 'customerNote') setPrefilledFrom('new');
-    setForm((f) => ({ ...f, [key]: value, ...(['province', 'city', 'fullAddress'].includes(key) ? { latitude: '', longitude: '' } : {}) }));
+    setForm((f) => ({ ...f, [key]: value }));
+  };
+
+  const hasCoords =
+    form.latitude !== '' &&
+    form.longitude !== '' &&
+    Number.isFinite(Number(form.latitude)) &&
+    Number.isFinite(Number(form.longitude));
+
+  const applyMapAddress = (addr: GeocodeAddress) => {
+    setPrefilledFrom('new');
+    setForm((f) => ({
+      ...f,
+      latitude: addr.lat.toFixed(6),
+      longitude: addr.lng.toFixed(6),
+      province: addr.province || f.province,
+      city: addr.city || f.city,
+      fullAddress: addr.fullAddress || f.fullAddress,
+      postalCode: addr.postalCode || f.postalCode,
+    }));
   };
 
   // ——— وضعیت ورود هنوز مشخص نیست ———
@@ -266,7 +303,10 @@ export function CheckoutView() {
       <div className="min-h-full">
         <TopBar title="تسویه حساب" />
 
-        <div className="px-4 py-4">
+        <div
+          className="px-4 py-4 transition-[padding] duration-200"
+          style={keyboardInset ? { paddingBottom: keyboardInset + 24 } : undefined}
+        >
           {/* ——— خلاصه سبد ——— */}
           <div className="flex items-center justify-between rounded-3xl border border-cream-200 bg-white px-4 py-3.5 shadow-card">
             <p className="text-[12px] font-black text-ink-800">
@@ -339,10 +379,19 @@ export function CheckoutView() {
                     نام و نام خانوادگی *
                   </label>
                   <input
+                    ref={guestNameRef}
                     id="co-guest-name"
                     name="name"
                     value={guestName}
                     onChange={(e) => setGuestName(e.target.value)}
+                    onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        guestPhoneRef.current?.focus();
+                      }
+                    }}
+                    enterKeyHint="next"
                     className={inputCls}
                     placeholder="مثلاً علی رضایی"
                     autoComplete="name"
@@ -357,6 +406,7 @@ export function CheckoutView() {
                   شماره موبایل (نام کاربری) *
                 </label>
                 <input
+                  ref={guestPhoneRef}
                   id="co-guest-username"
                   name="username"
                   type="tel"
@@ -364,6 +414,14 @@ export function CheckoutView() {
                   inputMode="tel"
                   value={guestPhone}
                   onChange={(e) => setGuestPhone(e.target.value)}
+                  onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      guestPasswordRef.current?.focus();
+                    }
+                  }}
+                  enterKeyHint="next"
                   className={`${inputCls} text-left font-mono`}
                   placeholder="09123456789"
                   autoComplete="username"
@@ -378,12 +436,15 @@ export function CheckoutView() {
                 </label>
                 <div className="relative">
                   <input
+                    ref={guestPasswordRef}
                     id="co-guest-password"
                     name="password"
                     type={showGuestPassword ? 'text' : 'password'}
                     dir="ltr"
                     value={guestPassword}
                     onChange={(e) => setGuestPassword(e.target.value)}
+                    onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
+                    enterKeyHint="go"
                     className={`${inputCls} pl-10 text-left font-mono`}
                     placeholder={guestMode === 'register' ? 'حداقل ۶ کاراکتر' : '••••••••'}
                     autoComplete={guestMode === 'register' ? 'new-password' : 'current-password'}
@@ -497,8 +558,24 @@ export function CheckoutView() {
     setSubmitting(true);
     try {
       if ((!prefilledFrom || prefilledFrom === 'new') && saveNewAddress) {
-        const saved = await apiPost<AddressDTO>('/api/addresses', { title: addressTitle.trim() || 'نشانی جدید', receiverName: form.receiverName.trim(), receiverPhone: form.receiverPhone, province: form.province.trim(), city: form.city.trim(), postalCode: postal || undefined, fullAddress: form.fullAddress.trim(), isDefault: !savedAddresses?.length });
-        setPrefilledFrom(saved.id); reloadAddresses();
+        const saved = await apiPost<AddressDTO>('/api/addresses', {
+          title: addressTitle.trim() || 'نشانی جدید',
+          receiverName: form.receiverName.trim(),
+          receiverPhone: form.receiverPhone,
+          province: form.province.trim(),
+          city: form.city.trim(),
+          postalCode: postal || undefined,
+          fullAddress: form.fullAddress.trim(),
+          ...(hasCoords
+            ? {
+                latitude: Number(form.latitude),
+                longitude: Number(form.longitude),
+              }
+            : {}),
+          isDefault: !savedAddresses?.length,
+        });
+        setPrefilledFrom(saved.id);
+        reloadAddresses();
       }
       const order = await apiPost<
         OrderDTO & { payment?: { startUrl: string; trackId: string } }
@@ -510,11 +587,8 @@ export function CheckoutView() {
           city: form.city.trim(),
           postalCode: postal || undefined,
           fullAddress: form.fullAddress.trim(),
-          // پین نقشه آدرس ذخیره‌شده — فقط جفت کامل؛ مبنای پیک در پنل مدیریت
-          ...(Number.isFinite(Number(form.latitude)) &&
-          Number.isFinite(Number(form.longitude)) &&
-          form.latitude !== '' &&
-          form.longitude !== ''
+          // پین نقشه آدرس انتخاب‌شده — فقط جفت کامل؛ مبنای پیک در پنل مدیریت
+          ...(hasCoords
             ? {
                 latitude: Number(form.latitude),
                 longitude: Number(form.longitude),
@@ -637,7 +711,20 @@ export function CheckoutView() {
         )}
         {savedAddresses?.some((address) => address.id === prefilledFrom) && <button type="button" onClick={() => setAddressSheet(savedAddresses.find((address) => address.id === prefilledFrom)!)} className="mb-3 min-h-10 rounded-xl border border-brand-200 px-3 text-xs font-bold text-brand-700">ویرایش آدرس انتخاب‌شده</button>}
         {(!prefilledFrom || prefilledFrom === 'new') && <div className="mb-3 rounded-2xl border border-cream-200 bg-white p-3"><label className="flex min-h-10 items-center gap-2 text-xs font-bold"><input type="checkbox" checked={saveNewAddress} onChange={(event) => setSaveNewAddress(event.target.checked)} />ذخیرهٔ این نشانی برای خریدهای بعدی</label>{saveNewAddress && <><label htmlFor="co-address-title" className={labelCls}>عنوان آدرس (مثلاً خانه یا محل کار)</label><input id="co-address-title" value={addressTitle} onChange={(event) => setAddressTitle(event.target.value)} maxLength={40} className={inputCls} /></>}</div>}
-        <div className={`space-y-2.5 rounded-3xl border border-cream-200 bg-white p-4 shadow-card ${prefilledFrom && prefilledFrom !== 'new' ? 'hidden' : ''}`}>
+        <div className={`space-y-3 rounded-3xl border border-cream-200 bg-white p-4 shadow-card ${prefilledFrom && prefilledFrom !== 'new' ? 'hidden' : ''}`}>
+          {/* ——— جستجو و انتخاب موقعیت روی نقشه + پر کردن خودکار نشانی ——— */}
+          {(!prefilledFrom || prefilledFrom === 'new') && (
+            <AddressMapCard
+              latitude={form.latitude}
+              longitude={form.longitude}
+              onCoordsChange={(lat, lng) => {
+                setPrefilledFrom('new');
+                setForm((f) => ({ ...f, latitude: lat, longitude: lng }));
+              }}
+              onAddressResolved={applyMapAddress}
+              ariaLabel="نقشه انتخاب موقعیت دقیق تحویل در تسویه حساب"
+            />
+          )}
           <div>
             <label className={labelCls} htmlFor="co-name">
               نام و نام خانوادگی گیرنده

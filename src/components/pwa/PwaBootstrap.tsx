@@ -34,11 +34,21 @@ export function PwaBootstrap() {
     setIsStandalone(mqStandalone.matches);
     setIsIos(isIos);
 
-    // ——— ثبت Service Worker ———
+    // ——— ثبت Service Worker با بررسی فوری نسخه جدید (پاک‌سازی کش‌های قدیمی کاربران) ———
+    let onVisibilityChange: (() => void) | null = null;
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
-        .register('/sw.js', { scope: '/' })
-        .then(() => setSwReady())
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .then((registration) => {
+          setSwReady();
+          void registration.update().catch(() => {});
+          onVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+              void registration.update().catch(() => {});
+            }
+          };
+          document.addEventListener('visibilitychange', onVisibilityChange);
+        })
         .catch(() => {
           /* بی‌صدا — کش محدود (file:// یا خطای شبکه) */
         });
@@ -66,6 +76,9 @@ export function PwaBootstrap() {
     return () => {
       window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
       window.removeEventListener('appinstalled', onInstalled);
+      if (onVisibilityChange) {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [setPrompt, setIsStandalone, setIsIos, setSwReady]);
 

@@ -1,7 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Bell, BellOff, Check, Loader2, Send, ShieldQuestion, X } from 'lucide-react';
+import {
+  Bell,
+  BellOff,
+  Check,
+  Loader2,
+  Send,
+  ShieldQuestion,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { TopBar } from '@/components/shared/TopBar';
 import { EmptyState, ErrorState } from '@/components/shared/States';
@@ -9,6 +19,11 @@ import { Switch } from '@/components/ui/switch';
 import { useApi } from '@/hooks/use-api';
 import { apiPut } from '@/lib/api-client';
 import { formatJalaliDate } from '@/lib/jalali';
+import {
+  isNotificationSoundEnabled,
+  playNotificationSound,
+  setNotificationSoundEnabled,
+} from '@/lib/notification-sound';
 import {
   resolvePushSupport,
   subscribeToPush,
@@ -47,6 +62,17 @@ export function NotificationSettingsView() {
 
   const [support, setSupport] = useState<PushSupport | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  useEffect(() => {
+    setSoundEnabled(isNotificationSoundEnabled());
+    const onChanged = (event: Event) => {
+      const next = (event as CustomEvent<boolean>).detail;
+      setSoundEnabled(Boolean(next));
+    };
+    window.addEventListener('pars:notif-sound-changed', onChanged);
+    return () => window.removeEventListener('pars:notif-sound-changed', onChanged);
+  }, []);
 
   // ——— ترجیحات با هوک استاندارد پروژه (لغو خودکار + مدیریت race) ———
   const {
@@ -174,6 +200,42 @@ export function NotificationSettingsView() {
               ))}
             </ul>
           )}
+        </section>
+
+        {/* ——— صدای اعلان‌ها ——— */}
+        <section className="mt-4" aria-label="صدای اعلان‌ها">
+          <div className="flex items-center gap-3 rounded-3xl border border-cream-200 bg-white px-4 py-3.5 shadow-card">
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl ${
+                soundEnabled ? 'bg-brand-50 text-brand-600' : 'bg-cream-100 text-ink-400'
+              }`}
+              aria-hidden
+            >
+              {soundEnabled ? <Volume2 className="h-4.5 w-4.5" /> : <VolumeX className="h-4.5 w-4.5" />}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-extrabold text-ink-900">صدای اعلان‌ها</p>
+              <p className="mt-0.5 text-[10.5px] leading-4 text-ink-500">
+                پخش زنگ ملایم هنگام دریافت اعلان جدید
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => playNotificationSound(true)}
+              className="shrink-0 rounded-xl bg-cream-100 px-2.5 py-1.5 text-[10.5px] font-bold text-ink-700 transition-colors hover:bg-cream-200 active:scale-95"
+            >
+              تست صدا
+            </button>
+            <Switch
+              checked={soundEnabled}
+              onCheckedChange={(v) => {
+                setSoundEnabled(v);
+                setNotificationSoundEnabled(v);
+                if (v) playNotificationSound(true);
+              }}
+              aria-label="صدای اعلان‌ها"
+            />
+          </div>
         </section>
 
         {/* ——— خوراک اعلان‌ها ——— */}

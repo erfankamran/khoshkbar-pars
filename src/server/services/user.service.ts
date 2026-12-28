@@ -22,8 +22,8 @@ import type { ProfileUpdateInput } from '@/server/validators/profile.schema';
  *  - آواتار از همان زیرساخت رسانهٔ امن آپلود می‌شود (magic bytes، سقف حجم، UUID)
  */
 
-/** سقف آواتار: ۲ مگابایت — کوچک‌تر از سقف عمومی رسانه */
-const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+/** سقف خام تصویر پروفایل قبل از فشرده‌سازی WebP: ۶ مگابایت */
+const AVATAR_MAX_BYTES = 6 * 1024 * 1024;
 
 /** دیتوی پروفایل — از سرویس احراز هویت وارد می‌شود تا یک تعریف واحد بماند */
 export type UserProfile = import('@/server/services/auth.service').UserProfileDTO;
@@ -143,17 +143,20 @@ export async function updateMyProfile(
   };
 }
 
-/** POST /api/user/profile/avatar — آپلود تصویر پروفایل (همان زیرساخت رسانهٔ امن) */
+/** POST /api/user/profile/avatar — آپلود تصویر پروفایل با فشرده‌سازی خودکار WebP (512×512) */
 export async function uploadMyAvatar(userId: string, file: File, req: NextRequest) {
   if (file.size > AVATAR_MAX_BYTES) {
     throw new ApiError(
       413,
       'PAYLOAD_TOO_LARGE',
-      'حجم تصویر پروفایل حداکثر ۲ مگابایت است'
+      'حجم تصویر پروفایل حداکثر ۶ مگابایت است'
     );
   }
-  // saveUploadedImage: تشخیص magic bytes + نام UUID امن + ذخیره در storage/media
-  const media = await saveUploadedImage(file, { maxBytes: AVATAR_MAX_BYTES });
+  const media = await saveUploadedImage(file, {
+    maxBytes: AVATAR_MAX_BYTES,
+    kind: 'avatars',
+    profile: 'avatar',
+  });
 
   const updated = await db.user.update({
     where: { id: userId },
@@ -167,5 +170,11 @@ export async function uploadMyAvatar(userId: string, file: File, req: NextReques
     meta: JSON.stringify({ url: media.url }),
   });
 
-  return { avatarUrl: updated.avatarUrl ?? '' };
+  return {
+    avatarUrl: updated.avatarUrl ?? '',
+    bytes: media.bytes,
+    originalBytes: media.originalBytes,
+    savingsPercent: media.savingsPercent,
+    convertedToWebp: media.convertedToWebp,
+  };
 }

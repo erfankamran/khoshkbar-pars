@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: false,
   },
+  // کتابخانه نیتیو sharp نباید درون باندل webpack/turbopack فشرده شود
+  serverExternalPackages: ['sharp'],
   // double-render توسعه‌ای مثل تولید — کشف کامپوننت‌های ناخالص
   reactStrictMode: true,
   // حذف هدر اطلاعاتی x-powered-by
@@ -49,6 +51,25 @@ const nextConfig: NextConfig = {
   experimental: {
     // درخت‌هیزن بهتر آیکون‌ها و انیمیشن‌ها در سرعت کامپایل dev
     optimizePackageImports: ["lucide-react", "framer-motion"],
+  },
+  // جلوگیری از کش‌شدن فایل Service Worker در مرورگر و CDN تا پاک‌سازی کش
+  // کاربران بلافاصله اعمال شود.
+  async headers() {
+    return [
+      {
+        source: "/sw.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+          {
+            key: "Service-Worker-Allowed",
+            value: "/",
+          },
+        ],
+      },
+    ];
   },
 };
 

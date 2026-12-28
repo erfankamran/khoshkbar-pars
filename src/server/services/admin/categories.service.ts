@@ -36,10 +36,9 @@ export async function listAdminCategories() {
 }
 
 export async function createAdminCategory(input: CategoryCreateInput) {
-  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
-
   try {
     const category = await db.category.create({ data: input });
+    revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
     return { category };
   } catch (e) {
     if (isUniqueViolation(e)) {
@@ -50,12 +49,11 @@ export async function createAdminCategory(input: CategoryCreateInput) {
 }
 
 export async function updateAdminCategory(id: string, input: CategoryUpdateInput) {
-  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
-
   const existing = await db.category.findUnique({ where: { id }, select: { id: true } });
   if (!existing) throw ApiError.notFound('دسته‌بندی یافت نشد');
   try {
     const category = await db.category.update({ where: { id }, data: input });
+    revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
     return { category };
   } catch (e) {
     if (isUniqueViolation(e)) {
@@ -66,8 +64,6 @@ export async function updateAdminCategory(id: string, input: CategoryUpdateInput
 }
 
 export async function deleteAdminCategory(id: string) {
-  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
-
   const existing = await db.category.findUnique({
     where: { id },
     select: { id: true, title: true, _count: { select: { products: true } } },
@@ -81,6 +77,7 @@ export async function deleteAdminCategory(id: string) {
     );
   }
   await db.category.delete({ where: { id } });
+  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
   return { deleted: existing.title };
 }
 

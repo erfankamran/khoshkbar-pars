@@ -2,7 +2,10 @@ import { Prisma } from '@prisma/client';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { db } from '@/lib/db';
+import { isVercelBlobUrl } from '@/lib/avatars';
 import { ApiError } from '@/server/lib/api';
+import { CACHE_TAGS, revalidateStoreCache } from '@/server/lib/cache-tags';
+import { resolveMediaPath } from '@/server/services/media.service';
 import type {
   AdminImageCreate,
   AdminImageUpdate,
@@ -18,10 +21,31 @@ function isForeignKeyViolation(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003';
 }
 
-/** فایل تصویر باید واقعاً در /public موجود باشد — جلوگیری از URL اشتباه/تایپی */
+/**
+ * اعتبارسنجی وجود فایل تصویر:
+ * - Vercel Blob URL: توسط schema تأیید شده است
+ * - مسیرهای آپلودی /api/media/...: بررسی امنیت سگمنت + وجود فایل در storage/media
+ * - مسیرهای استاتیک /images/... و /uploads/...: بررسی وجود درون پوشهٔ public با جلوگیری از خروج مسیر
+ */
 function assertImageFileExists(url: string): void {
-  const filePath = path.join(process.cwd(), 'public', url);
-  if (!existsSync(filePath)) {
+  if (isVercelBlobUrl(url)) return;
+
+  if (url.startsWith('/api/media/')) {
+    const segments = url.slice('/api/media/'.length).split('/').filter(Boolean);
+    const mediaPath = resolveMediaPath(segments);
+    if (!existsSync(mediaPath)) {
+      throw new ApiError(400, 'IMAGE_NOT_FOUND', 'فایل تصویر آپلودشده یافت نشد');
+    }
+    return;
+  }
+
+  const publicRoot = path.resolve(process.cwd(), 'public');
+  const relative = url.replace(/^\/+/, '');
+  const resolved = path.resolve(publicRoot, relative);
+  if (!resolved.startsWith(publicRoot + path.sep)) {
+    throw new ApiError(400, 'VALIDATION', 'مسیر تصویر نامعتبر است');
+  }
+  if (!existsSync(resolved)) {
     throw new ApiError(400, 'IMAGE_NOT_FOUND', 'فایل تصویر در مسیر /public یافت نشد');
   }
 }
@@ -330,6 +354,7 @@ export async function createImage(
     },
   });
 
+  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
   return getAdminProduct(productId);
 }
 
@@ -354,6 +379,7 @@ export async function updateImage(
     },
   });
 
+  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
   return getAdminProduct(existing.productId);
 }
 
@@ -365,6 +391,7 @@ export async function deleteImage(id: string): Promise<{ deleted: true }> {
   if (!existing) throw ApiError.notFound('تصویر یافت نشد');
 
   await db.productImage.delete({ where: { id } });
+  revalidateStoreCache(CACHE_TAGS.HOME, CACHE_TAGS.FEED);
   return { deleted: true };
 }
 

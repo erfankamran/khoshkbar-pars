@@ -4,7 +4,7 @@ import { pageBlocksSchema } from '@/lib/page-blocks';
 /**
  * اعتبارسنجی ورودی همه بخش‌های پنل مدیریت (فاز ۱۴)
  *
- * - SQLite از enum پشتیبانی نمی‌کند → وضعیت‌ها String با zod enum سمت سرویس
+ * - دیتابیس PostgreSQL (Neon) — وضعیت‌ها همچنان String + اعتبارسنجی zod در لایه سرویس
  * - پول همیشه عدد صحیح تومان (بدون اعشار)
  * - همه ورودی‌ها strict — فیلد اضافه نادیده، نوع اشتباه → 400 VALIDATION
  */
@@ -19,13 +19,26 @@ export const slugSchema = z
   .max(64, 'اسلاگ حداکثر ۶۴ کاراکتر')
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'اسلاگ فقط حروف کوچک لاتین، عدد و خط تیره');
 
+/** بررسی امن نشانی تصویر — فقط مسیر نسبی تک‌اسلش یا http/https معتبر (رد // و پروتکل‌های ناامن) */
+export function isSafeImageUrl(value: string): boolean {
+  if (value.startsWith('/')) {
+    return !value.startsWith('//') && !value.includes('\\');
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 /** آدرس نسبی یا مطلق تصویر داخل فروشگاه */
 const urlSchema = z
   .string()
   .trim()
   .min(1, 'آدرس تصویر الزامی است')
   .max(500)
-  .refine((v) => v.startsWith('/') || v.startsWith('http'), 'آدرس تصویر نامعتبر');
+  .refine(isSafeImageUrl, 'آدرس تصویر نامعتبر');
 
 const viewNameSchema = z.enum(['category', 'product', 'search', 'cart', 'favorites', 'orders', 'blog', 'blogPost', 'none']);
 

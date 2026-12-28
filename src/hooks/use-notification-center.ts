@@ -5,6 +5,10 @@ import { apiDelete, apiGet, apiPost } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { toFaDigits } from '@/lib/fa';
 import { formatJalaliDate } from '@/lib/jalali';
+import {
+  installNotificationSoundUnlock,
+  playNotificationSound,
+} from '@/lib/notification-sound';
 import { useAuthStore } from '@/stores/auth-store';
 import type {
   CenterNotificationDTO,
@@ -58,6 +62,9 @@ export function useNotificationCenter(): UseNotificationCenterResult {
   const deletedIds = useRef(new Set<string>());
   const pendingDeletes = useRef(new Set<string>());
   const revision = useRef(0);
+  const initializedRef = useRef(false);
+  const prevUnreadRef = useRef(0);
+  const seenUnreadIdsRef = useRef(new Set<string>());
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(new Set());
 
   const refresh = useCallback(async () => {
@@ -66,8 +73,27 @@ export function useNotificationCenter(): UseNotificationCenterResult {
     const requestedRevision = revision.current;
     try {
       const data = await apiGet<NotificationCenterDTO>('/api/notifications');
-      setItems(data.items.filter((item) => !deletedIds.current.has(item.id)));
-      if (requestedRevision === revision.current) setUnread(data.unread);
+      const filtered = data.items.filter((item) => !deletedIds.current.has(item.id));
+      const unreadItems = filtered.filter((item) => !item.isRead);
+
+      if (initializedRef.current) {
+        const hasNewUnread =
+          unreadItems.some((item) => !seenUnreadIdsRef.current.has(item.id)) ||
+          (requestedRevision === revision.current && data.unread > prevUnreadRef.current);
+        if (hasNewUnread) {
+          playNotificationSound();
+        }
+      } else {
+        initializedRef.current = true;
+      }
+
+      seenUnreadIdsRef.current = new Set(unreadItems.map((item) => item.id));
+      if (requestedRevision === revision.current) {
+        prevUnreadRef.current = data.unread;
+        setUnread(data.unread);
+      }
+
+      setItems(filtered);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'اعلان‌ها بارگذاری نشد');
@@ -103,12 +129,17 @@ export function useNotificationCenter(): UseNotificationCenterResult {
         return;
       }
       // خروج کاربر → صندوق خالی و بج پاک
+      initializedRef.current = false;
+      prevUnreadRef.current = 0;
+      seenUnreadIdsRef.current.clear();
       setItems([]);
       setUnread(0);
       setLoading(false);
       return;
     }
 
+    installNotificationSoundUnlock();
+    initializedRef.current = false;
     setLoading(true);
     void refresh();
 
@@ -118,13 +149,21 @@ export function useNotificationCenter(): UseNotificationCenterResult {
       if (document.visibilityState === 'visible') void refresh();
     };
     const onFocus = () => void refresh();
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data && typeof event.data === 'object' && event.data.type === 'pars:push-received') {
+        playNotificationSound();
+        void refresh();
+      }
+    };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onFocus);
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
 
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onFocus);
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
     };
   }, [user, refresh]);
 

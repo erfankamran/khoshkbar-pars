@@ -7,7 +7,8 @@ export const dynamic = 'force-dynamic';
 
 /**
  * POST /api/user/profile/avatar — آپلود تصویر پروفایل (multipart/form-data, فیلد file)
- * همان زیرساخت رسانهٔ امن: magic bytes + UUID + سقف ۲ مگابایت + ذخیره در storage/media
+ * زیرساخت رسانهٔ امن: magic bytes + بهینه‌سازی WebP (۵۱۲×۵۱۲) + UUID + سقف ۶ مگابایت
+ * ذخیره در Vercel Blob یا storage/media/avatars
  */
 export async function POST(req: NextRequest) {
   try {

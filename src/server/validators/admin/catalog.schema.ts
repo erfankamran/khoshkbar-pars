@@ -60,10 +60,9 @@ export type AdminVariantUpdate = z.infer<typeof adminVariantUpdateSchema>;
 /** ——— تصویر محصول ——— */
 
 /**
- * URL تصویر: مسیر نسبی عمومی (/images/…) یا فایل آپلودشده (/uploads/…)
- * — مسیرهای نسبی جلوی لینک خارجی/SSRF را می‌گیرند؛ فایل /uploads فقط از
- * POST /api/admin/upload می‌آید (ماجیک‌نمبر JPG/PNG/WebP + سقف ۲MB) و سرویس
- * هم وجود فیزیکی فایل در /public را بازبینی می‌کند (assertImageFileExists).
+ * URL تصویر: مسیر نسبی عمومی (/images/…)، آپلود رسانه (/api/media/…) یا Vercel Blob
+ * — همه آپلودها از POST /api/admin/media می‌گذرند (magic bytes + فشرده‌سازی WebP)
+ * و سرویس وجود فیزیکی فایل را بازبینی می‌کند (assertImageFileExists).
  */
 const imageUrlSchema = z
   .string()
@@ -71,7 +70,7 @@ const imageUrlSchema = z
   .max(500)
   .refine(
     (v) =>
-      /^\/[A-Za-z0-9._\-/]+\.(webp|png|jpg|jpeg|gif)$/i.test(v) ||
+      (/^\/(?!\/)[A-Za-z0-9._\-/]+\.(webp|png|jpg|jpeg|gif)$/i.test(v) && !v.includes('..')) ||
       /^https:\/\/[A-Za-z0-9.-]+\.blob\.vercel-storage\.com\/.+\.(webp|png|jpg|jpeg|gif)$/i.test(v),
     'مسیر تصویر باید نسبی یا آدرس معتبر رسانه باشد'
   );

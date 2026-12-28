@@ -3,6 +3,12 @@ import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promi
 import path from 'node:path';
 import { del, list, put } from '@vercel/blob';
 import { ApiError } from '@/server/lib/api';
+import {
+  optimizeImageToWebp,
+  sniffImageMime,
+  type AllowedImageMime,
+  type ImageProfileKey,
+} from '@/server/lib/image-optimizer';
 import { isVercelBlobUrl } from '@/lib/avatars';
 import { db } from '@/lib/db';
 
@@ -14,39 +20,26 @@ function isVercelBlobConfigured(): boolean {
 }
 
 /**
- * نگهداری رسانه (فاز ۲ — تصمیم معماری تأییدشده)
+ * نگهداری و بهینه‌سازی رسانه فروشگاه پارس
  *
- * - فایل‌های آپلودی در «Storage پایدار» خارج از Build Output ذخیره می‌شوند:
- *   <پروژه>/storage/media/<yyyy>/<mm>/<uuid>.<ext>
- *   (نه داخل public و نه .next — پس با هر Build از بین نمی‌رود)
- * - سرو‌شدن فقط از طریق GET /api/media/[...path] انجام می‌شود.
+ * - روی Vercel (با پیکربندی Vercel Blob): تصاویر بهینه‌شده در Blob ذخیره می‌شوند.
+ * - در استقرار محلی/سرور اختصاصی: خارج از public/ و Build Output در
+ *   <پروژه>/storage/media/<kind>/<yyyy>/<mm>/<uuid>.<ext> ذخیره می‌شوند و
+ *   فقط از طریق GET /api/media/[...path] سرو می‌شوند.
  *
- * امنیت:
- *  - جلوگیری از Path Traversal: هر سگمنت با الگوی سخت‌گیرانه کنترل و مسیر نهایی
- *    نهایی باید داخل ریشهٔ storage/media باشد (resolve + startsWith)
- *  - اعتبارسنجی MIME با «magic bytes» (نه به هدر ادعایی کاربر اعتماد نمی‌کنیم)
- *  - محدودیت حجم (MAX_UPLOAD_BYTES)
- *  - نام‌گذاری امن: UUID تصادفی — نام فایل اصلی کاربر هرگز استفاده نمی‌شود
- *  - پسوند از نوع تشخیص‌داده‌شده می‌آید، نه از نام فایل کاربر
+ * امنیت و بهینه‌سازی:
+ *  - جلوگیری از Path Traversal: بررسی سگمنت‌ها + resolve + startsWith ریشه
+ *  - تشخیص MIME واقعی از روی magic bytes (عدم اعتماد به هدر کلاینت)
+ *  - حذف متادیتا/EXIF، اصلاح چرخش، تغییر اندازه و تبدیل به WebP با sharp
+ *  - نام‌گذاری امن UUID بدون استفاده از نام فایل اصلی کاربر
  */
 
 // ——— ریشهٔ ذخیره‌سازی — قابل تغییر با MEDIA_STORAGE_DIR برای استقرارهای خاص ———
 export const MEDIA_ROOT =
   process.env.MEDIA_STORAGE_DIR ?? path.join(process.cwd(), 'storage', 'media');
 
-/** سقف حجم هر فایل آپلودی: ۵ مگابایت */
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-
-/** MIMEهای مجاز تصویر — SVG به‌دلیل ریسک XSS عمداً مجاز نیست */
-const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
-type AllowedMime = (typeof ALLOWED_MIME)[number];
-
-const EXT_BY_MIME: Record<AllowedMime, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-};
+/** سقف حجم خام هر فایل آپلودی قبل از فشرده‌سازی: ۱۲ مگابایت */
+export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 
 /** MIME برای سرو‌کردن — فقط پسوندهای whitelist پاسخ می‌گیرند */
 const MIME_BY_EXT: Record<string, string> = {
@@ -62,49 +55,23 @@ const EXTENSIONS = new Set(Object.keys(MIME_BY_EXT));
 /** الگوی سگمنت امن: فقط حروف/عدد/نقطه/خط تیره/زیرخط — بدون .. و بدون اسلش */
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 
-/**
- * تشخیص نوع واقعی فایل از روی magic bytes — خروجی فقط یکی از MIMEهای مجاز.
- * فایل‌های جعلی با پسوند تصویری که امضای تصویر ندارند → رد.
- */
-function sniffImageMime(bytes: Uint8Array): AllowedMime | null {
-  if (bytes.length < 12) return null;
-  // JPEG: FF D8 FF
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return 'image/png';
-  }
-  // GIF: «GIF87a» یا «GIF89a»
-  const head6 = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]);
-  if (head6 === 'GIF87a' || head6 === 'GIF89a') return 'image/gif';
-  // WEBP: «RIFF»....«WEBP»
-  const head4 = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-  const mid4 = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
-  if (head4 === 'RIFF' && mid4 === 'WEBP') return 'image/webp';
-  return null;
-}
-
 export interface SavedMedia {
-  /** مسیر نسبی داخل storage/media — مثل products/2026/11/uuid.png */
+  /** مسیر نسبی داخل storage/media — مثل products/2026/11/uuid.webp */
   filePath: string;
-  /** نشانی عمومی برای نمایش — /api/media/<filePath> */
+  /** نشانی عمومی برای نمایش — /api/media/<filePath> یا نشانی Vercel Blob */
   url: string;
-  mime: AllowedMime;
+  mime: AllowedImageMime;
   bytes: number;
+  width: number;
+  height: number;
+  originalBytes: number;
+  originalMime: AllowedImageMime;
+  savingsPercent: number;
+  convertedToWebp: boolean;
 }
 
-// ——— پوشه‌بندی دسته‌محور (درخواست کاربر) ———
+// ——— پوشه‌بندی دسته‌محور ———
 // هر نوع محتوا در پوشهٔ خودش ذخیره می‌شود: storage/media/<kind>/<yyyy>/<mm>/<uuid>.<ext>
-// ریشهٔ ساختار همان storage/media است — سرو با /api/media/[...path] بدون تغییر کار می‌کند.
 export const MEDIA_KINDS = [
   'general',
   'products',
@@ -113,6 +80,7 @@ export const MEDIA_KINDS = [
   'stories',
   'brand',
   'content',
+  'avatars',
 ] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
@@ -127,17 +95,22 @@ export function mediaKindFrom(value: unknown): MediaKind {
   return 'general';
 }
 
+function profileForKind(kind: MediaKind): ImageProfileKey {
+  if (kind === 'avatars') return 'avatar';
+  return kind;
+}
+
 /**
  * ذخیرهٔ یک فایل تصویری آپلودشده — ورودی File از FormData.
  * هر نقض قانون → ApiError با کد VALIDATION (۴۰۰) یا PAYLOAD_TOO_LARGE (۴۱۳).
- * opts.maxBytes: سقف حجم سفارشی (پیش‌فرض MAX_UPLOAD_BYTES) — آواتار کاربر ۲MB
+ * opts.maxBytes: سقف حجم سفارشی (پیش‌فرض MAX_UPLOAD_BYTES = ۱۲MB؛ آواتار کاربر ۶MB)
  */
 export async function saveUploadedImage(
   file: File,
-  opts?: { maxBytes?: number; kind?: MediaKind }
+  opts?: { maxBytes?: number; kind?: MediaKind; profile?: ImageProfileKey }
 ): Promise<SavedMedia> {
   const maxBytes = opts?.maxBytes ?? MAX_UPLOAD_BYTES;
-  // ۱) سقف حجم — قبل از خواندن بایت‌ها
+  // ۱) سقف حجم فایل خام — قبل از خواندن بایت‌ها
   if (file.size <= 0) {
     throw new ApiError(400, 'VALIDATION', 'فایل خالی است');
   }
@@ -150,9 +123,9 @@ export async function saveUploadedImage(
   }
 
   // ۲) خواندن بایت‌ها و تشخیص نوع واقعی (magic bytes — نه MIME ادعایی)
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const mime = sniffImageMime(bytes);
-  if (!mime) {
+  const rawBytes = new Uint8Array(await file.arrayBuffer());
+  const sourceMime = sniffImageMime(rawBytes);
+  if (!sourceMime) {
     throw new ApiError(
       400,
       'VALIDATION',
@@ -160,41 +133,57 @@ export async function saveUploadedImage(
     );
   }
 
-  // ۳) نام‌گذاری امن: UUID تصادفی + پسوند از نوع واقعی؛ تاریخ برای پارتیشن‌بندی
-  //    پوشهٔ دسته‌محور: <kind>/<yyyy>/<mm>/<uuid>.<ext>
+  // ۳) فشرده‌سازی، اصلاح چرخش EXIF، حذف متادیتا و تبدیل به WebP با sharp
   const kind = opts?.kind ?? 'general';
+  const profile = opts?.profile ?? profileForKind(kind);
+  const optimized = await optimizeImageToWebp(rawBytes, sourceMime, profile);
+
+  // ۴) نام‌گذاری امن: UUID تصادفی + پسوند خروجی بهینه‌شده؛ پوشه‌بندی دسته‌محور
   const now = new Date();
   const yyyy = now.getUTCFullYear().toString();
   const mm = (now.getUTCMonth() + 1).toString().padStart(2, '0');
-  const fileName = `${randomUUID()}.${EXT_BY_MIME[mime]}`;
+  const fileName = `${randomUUID()}.${optimized.ext}`;
   const blobPath = `${kind}/${yyyy}/${mm}/${fileName}`;
 
   if (isVercelBlobConfigured()) {
-    const blob = await put(blobPath, Buffer.from(bytes), {
+    const blob = await put(blobPath, optimized.buffer, {
       access: 'public',
       addRandomSuffix: false,
-      contentType: mime,
+      contentType: optimized.mime,
+      cacheControlMaxAge: 31536000,
     });
     return {
       filePath: blob.pathname,
       url: blob.url,
-      mime,
-      bytes: bytes.byteLength,
+      mime: optimized.mime,
+      bytes: optimized.bytes,
+      width: optimized.width,
+      height: optimized.height,
+      originalBytes: optimized.originalBytes,
+      originalMime: optimized.originalMime,
+      savingsPercent: optimized.savingsPercent,
+      convertedToWebp: optimized.convertedToWebp,
     };
   }
 
-  const relativePath = path.join(kind, yyyy, mm, fileName);
-  const absolutePath = path.join(MEDIA_ROOT, relativePath);
+  const normalizedRelative = `${kind}/${yyyy}/${mm}/${fileName}`;
+  const absolutePath = resolveMediaPath([kind, yyyy, mm, fileName]);
 
-  // ۴) نوشتن — mkdir recursive پس‌وند تاریخ را در صورت نیاز می‌سازد
+  // ۵) نوشتن — mkdir recursive پس‌وند تاریخ را در صورت نیاز می‌سازد
   await mkdir(path.dirname(absolutePath), { recursive: true });
-  await writeFile(absolutePath, bytes);
+  await writeFile(absolutePath, optimized.buffer);
 
   return {
-    filePath: relativePath.split(path.sep).join('/'),
-    url: `/api/media/${relativePath.split(path.sep).join('/')}`,
-    mime,
-    bytes: bytes.byteLength,
+    filePath: normalizedRelative,
+    url: `/api/media/${normalizedRelative}`,
+    mime: optimized.mime,
+    bytes: optimized.bytes,
+    width: optimized.width,
+    height: optimized.height,
+    originalBytes: optimized.originalBytes,
+    originalMime: optimized.originalMime,
+    savingsPercent: optimized.savingsPercent,
+    convertedToWebp: optimized.convertedToWebp,
   };
 }
 
@@ -335,21 +324,37 @@ export async function listMediaFiles(max = 600): Promise<MediaFile[]> {
 }
 
 /**
- * بررسی ارجاع یک نشانی رسانه در جاهایی که URL تصویر ذخیره می‌شود.
+ * بررسی ارجاع یک نشانی رسانه در همه بخش‌هایی که URL تصویر ذخیره می‌شود.
  * خروجی: برچسب فارسی بخش‌هایی که این تصویر در آن‌ها در حال استفاده است.
- * (تصاویر صفحات بلوکی هم با LIKE در JSON بلوک‌ها جستجو می‌شوند)
+ * (محتوای مارک‌داون وبلاگ، صفحات محتوایی/بلوکی، لوگوهای برند/اسپلش و آواتارها نیز بررسی می‌شوند)
  */
 export async function findMediaReferences(url: string): Promise<string[]> {
   const usedIn: string[] = [];
 
-  const [productImages, categories, banners, stories, badges, posts, pages] = await Promise.all([
+  const [
+    productImages,
+    categories,
+    banners,
+    stories,
+    badges,
+    posts,
+    pages,
+    avatars,
+    brandLogos,
+  ] = await Promise.all([
     db.productImage.count({ where: { url } }),
     db.category.count({ where: { imageUrl: url } }),
     db.banner.count({ where: { imageUrl: url } }),
     db.story.count({ where: { OR: [{ thumbUrl: url }, { mediaUrl: url }] } }),
     db.trustBadge.count({ where: { imageUrl: url } }),
-    db.post.count({ where: { coverUrl: url } }),
-    db.contentPage.count({ where: { blocks: { contains: url } } }),
+    db.post.count({ where: { OR: [{ coverUrl: url }, { content: { contains: url } }] } }),
+    db.contentPage.count({
+      where: { OR: [{ blocks: { contains: url } }, { body: { contains: url } }] },
+    }),
+    db.user.count({ where: { avatarUrl: url } }),
+    db.setting.count({
+      where: { key: { in: ['brand.logoUrl', 'splash.logoUrl'] }, value: url },
+    }),
   ]);
 
   if (productImages > 0) usedIn.push(`تصاویر محصولات (${productImages})`);
@@ -357,8 +362,10 @@ export async function findMediaReferences(url: string): Promise<string[]> {
   if (banners > 0) usedIn.push(`بنرها (${banners})`);
   if (stories > 0) usedIn.push(`استوری‌ها (${stories})`);
   if (badges > 0) usedIn.push(`نمادهای اعتماد (${badges})`);
-  if (posts > 0) usedIn.push(`تصویر شاخص وبلاگ (${posts})`);
-  if (pages > 0) usedIn.push(`صفحات بلوکی (${pages})`);
+  if (posts > 0) usedIn.push(`وبلاگ (${posts})`);
+  if (pages > 0) usedIn.push(`صفحات محتوایی و بلوکی (${pages})`);
+  if (avatars > 0) usedIn.push(`تصاویر پروفایل کاربران (${avatars})`);
+  if (brandLogos > 0) usedIn.push(`لوگوی برند یا اسپلش (${brandLogos})`);
 
   return usedIn;
 }

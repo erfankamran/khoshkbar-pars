@@ -13,11 +13,18 @@ import { toast } from 'sonner';
 import { TopBar } from '@/components/shared/TopBar';
 import { ErrorState } from '@/components/shared/States';
 import { useApi } from '@/hooks/use-api';
-import { apiPost, apiPut, ApiClientError } from '@/lib/api-client';
+import { apiPut, apiUpload, ApiClientError } from '@/lib/api-client';
 import { useAuthStore } from '@/stores/auth-store';
 import { useRouterStore } from '@/stores/router-store';
 import { formatJalaliDate } from '@/lib/jalali';
 import { toFaDigits } from '@/lib/fa';
+import {
+  ACCEPTED_IMAGE_ATTR,
+  formatUploadSummaryFa,
+  isAcceptedImageFile,
+  MAX_AVATAR_UPLOAD_MB,
+  type UploadedMediaSummary,
+} from '@/lib/image-upload';
 import { NUT_AVATARS } from '@/lib/avatars';
 
 /**
@@ -110,19 +117,25 @@ export function ProfileView() {
 
   const onAvatarFile = async (file: File | undefined) => {
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error('حجم تصویر حداکثر ۲ مگابایت است');
+    if (!isAcceptedImageFile(file)) {
+      toast.error('فرمت مجاز: JPG، PNG، WebP یا GIF');
+      return;
+    }
+    if (file.size > MAX_AVATAR_UPLOAD_MB * 1024 * 1024) {
+      toast.error(`حجم تصویر حداکثر ${toFaDigits(MAX_AVATAR_UPLOAD_MB)} مگابایت است`);
       return;
     }
     setUploading(true);
     try {
       const form = new FormData();
       form.append('file', file);
-      const res = await apiPost<{ avatarUrl: string }>('/api/user/profile/avatar', form);
-      toast.success('تصویر پروفایل به‌روزرسانی شد');
+      const res = await apiUpload<UploadedMediaSummary & { avatarUrl: string }>(
+        '/api/user/profile/avatar',
+        form
+      );
+      toast.success(`تصویر پروفایل ${formatUploadSummaryFa(res)}`);
       if (user) setUser({ ...user, avatarUrl: res.avatarUrl });
       reload();
-      void res;
     } catch (e) {
       toast.error(e instanceof ApiClientError ? e.message : 'آپلود ناموفق بود');
     } finally {
@@ -182,7 +195,7 @@ export function ProfileView() {
                 <input
                   ref={fileRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept={ACCEPTED_IMAGE_ATTR}
                   className="hidden"
                   onChange={(e) => void onAvatarFile(e.target.files?.[0])}
                 />

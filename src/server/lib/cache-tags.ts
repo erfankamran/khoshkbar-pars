@@ -1,6 +1,6 @@
 import { revalidateTag } from 'next/cache';
-// Separate local/test databases and the new pricing DTO from earlier cache contents.
-export const STORE_CACHE_SCOPE = `partners-per-kg-v1:${process.env.DATABASE_URL ?? 'default'}`;
+// Separate local/test databases and invalidate earlier cached storefront payloads.
+export const STORE_CACHE_SCOPE = `partners-per-kg-v2:${process.env.DATABASE_URL ?? 'default'}`;
 
 /**
  * برچسب‌های کش لایه خواندن (بازبینی پرفورمنس)

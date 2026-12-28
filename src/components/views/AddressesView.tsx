@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   Loader2,
-  LocateFixed,
   MapPin,
   Pencil,
   Plus,
@@ -16,8 +15,8 @@ import {
 import { toast } from 'sonner';
 import { TopBar } from '@/components/shared/TopBar';
 import { EmptyState, ErrorState } from '@/components/shared/States';
+import { AddressMapCard } from '@/components/shared/AddressMapCard';
 import { Switch } from '@/components/ui/switch';
-import { MapPicker } from '@/components/admin/MapPicker';
 import { useApi } from '@/hooks/use-api';
 import {
   apiDelete,
@@ -351,26 +350,6 @@ export function AddressFormSheet({
     Number.isFinite(Number(form.latitude)) &&
     Number.isFinite(Number(form.longitude));
 
-  /** موقعیت فعلی دستگاه — GPS مرورگر؛ رد شدن/خطا فقط پیام می‌دهد، فرم دست‌نخورده می‌ماند */
-  const locateMe = () => {
-    if (!navigator.geolocation) {
-      toast.error('مرورگر شما از موقعیت‌یابی پشتیبانی نمی‌کند');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setForm((f) => ({
-          ...f,
-          latitude: pos.coords.latitude.toFixed(6),
-          longitude: pos.coords.longitude.toFixed(6),
-        }));
-        toast.success('موقعیت فعلی شما روی نقشه گذاشته شد — در صورت نیاز مارکر را جابجا کنید');
-      },
-      () => toast.error('دسترسی به موقعیت ممکن نشد — مارکر را با دست جابجا کنید'),
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
-  };
-
   const handleSubmit = async () => {
     setFormError(null);
     // ——— اعتبارسنجی سبک کلاینت (منبع حقیقت: zod سمت سرور) ———
@@ -580,49 +559,26 @@ export function AddressFormSheet({
                 />
               </div>
 
-              {/* ——— پین نقشه تحویل (درخواست کاربر) — مختصات با آدرس ذخیره می‌شود ——— */}
-              <div className="rounded-2xl border border-cream-200 bg-white p-3">
-                <div className="mb-2 flex items-center justify-between">
-                  <p className="text-[11px] font-bold text-ink-600">
-                    موقعیت دقیق روی نقشه (اختیاری)
-                  </p>
-                  <button
-                    type="button"
-                    onClick={locateMe}
-                    className="flex h-8 shrink-0 items-center gap-1 rounded-xl bg-brand-50 px-2.5 text-[10.5px] font-black text-brand-700 transition-transform active:scale-95"
-                  >
-                    <LocateFixed className="h-3.5 w-3.5" aria-hidden />
-                    موقعیت فعلی من
-                  </button>
-                </div>
-                <MapPicker
-                  lat={form.latitude}
-                  lng={form.longitude}
-                  onChange={(lat, lng) =>
-                    setForm((f) => ({ ...f, latitude: lat, longitude: lng }))
-                  }
-                  ariaLabel="نقشه انتخاب موقعیت دقیق تحویل سفارش"
-                />
-                <p className="mt-2 text-[10px] leading-4 text-ink-400">
-                  روی نقشه بزنید یا مارکر را بکشید تا محل دقیق تحویل ثبت شود
-                </p>
-                {hasCoords && (
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-ink-600" dir="ltr">
-                      {`${form.latitude} , ${form.longitude}`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((f) => ({ ...f, latitude: '', longitude: '' }))
-                      }
-                      className="text-[10px] font-black text-red-500"
-                    >
-                      حذف مختصات
-                    </button>
-                  </div>
-                )}
-              </div>
+              {/* ——— جستجو و پین نقشه تحویل با پر کردن خودکار نشانی ——— */}
+              <AddressMapCard
+                latitude={form.latitude}
+                longitude={form.longitude}
+                onCoordsChange={(lat, lng) =>
+                  setForm((f) => ({ ...f, latitude: lat, longitude: lng }))
+                }
+                onAddressResolved={(addr) =>
+                  setForm((f) => ({
+                    ...f,
+                    latitude: addr.lat.toFixed(6),
+                    longitude: addr.lng.toFixed(6),
+                    province: addr.province || f.province,
+                    city: addr.city || f.city,
+                    fullAddress: addr.fullAddress || f.fullAddress,
+                    postalCode: addr.postalCode || f.postalCode,
+                  }))
+                }
+                ariaLabel="نقشه انتخاب موقعیت دقیق تحویل سفارش"
+              />
 
               <div className="flex items-center gap-3 rounded-2xl border border-cream-200 bg-white px-4 py-3">
                 <div className="min-w-0 flex-1">

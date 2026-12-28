@@ -7,9 +7,9 @@ import { adminImageCreateSchema, idParamSchema } from '@/server/validators/admin
 export const dynamic = 'force-dynamic';
 
 /**
- * POST /api/admin/products/[id]/images — افزودن تصویر (مسیر نسبی از /public)
- * فایل فیزیکی باید موجود باشد → در غیر این صورت 400 IMAGE_NOT_FOUND
- * Expected queries: ۳ (محصول + existsSync محلی + create + جزئیات)
+ * POST /api/admin/products/[id]/images — افزودن تصویر محصول
+ * پشتیبانی از نشانی‌های آپلودی (/api/media/...)، Vercel Blob و فایل‌های استاتیک /public.
+ * فایل فیزیکی محلی توسط assertImageFileExists بررسی می‌شود (نبود فایل → 400 IMAGE_NOT_FOUND).
  */
 export async function POST(
   req: NextRequest,
