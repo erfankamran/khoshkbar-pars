@@ -25,7 +25,17 @@ import {
 import { useApi } from '@/hooks/use-api';
 import { apiPatch, apiPost } from '@/lib/api-client';
 import { formatPrice, toFaDigits } from '@/lib/fa';
+import {
+  buildAutoImageAlt,
+  formatGroupedDigits,
+  normalizeIntegerInput,
+  parseDecimalOrZero,
+  parseIntOrZero,
+  sanitizeDecimal,
+  selectInputOnFocus,
+} from '@/lib/numeric-input';
 import { parseProductAttributes } from '@/lib/product-attributes';
+import { transliterateFaToSlug } from '@/lib/slug';
 import { Switch } from '@/components/ui/switch';
 import {
   Dialog,
@@ -468,6 +478,20 @@ function ProductRow({
 
 // ——— فرم ایجاد/ویرایش ———
 
+interface VariantDraftRow {
+  id?: string;
+  weightGrams: string;
+  priceToman: string;
+  compareAtPriceToman: string;
+  sku?: string | null;
+  stock: string;
+  isActive: boolean;
+}
+
+interface ImageDraftRow extends ImageRow {
+  altTouched: boolean;
+}
+
 function ProductFormDialog({
   product,
   categories,
@@ -489,30 +513,95 @@ function ProductFormDialog({
     isSuggested: product?.isSuggested ?? false,
     isActive: product?.isActive ?? true,
   });
+  const [slugLocked, setSlugLocked] = useState(isEdit);
   const [attrs, setAttrs] = useState<AttrRow[]>(() => parseProductAttributes(product?.attributes));
-  const [images, setImages] = useState<ImageRow[]>(
-    product?.images.map((i) => ({ url: i.url, alt: i.alt })) ?? []
+  const [images, setImages] = useState<ImageDraftRow[]>(
+    product?.images.map((i) => ({
+      url: i.url,
+      alt: i.alt ?? '',
+      altTouched: Boolean(i.alt?.trim()),
+    })) ?? []
   );
-  const [variants, setVariants] = useState<VariantRow[]>(
-    product?.variants.filter((v) => !v.isWholesale).map((v) => ({ ...v })) ?? [
-      { weightGrams: 250, priceToman: 0, stock: 0, isActive: true },
-    ]
+  const [variants, setVariants] = useState<VariantDraftRow[]>(
+    product?.variants
+      .filter((v) => !v.isWholesale)
+      .map((v) => ({
+        id: v.id,
+        weightGrams: String(v.weightGrams),
+        priceToman: String(v.priceToman),
+        compareAtPriceToman: v.compareAtPriceToman ? String(v.compareAtPriceToman) : '',
+        sku: v.sku ?? null,
+        stock: String(v.stock),
+        isActive: v.isActive,
+      })) ?? [{ weightGrams: '250', priceToman: '', compareAtPriceToman: '', stock: '', isActive: true }]
   );
   const [saving, setSaving] = useState(false);
   const initialWholesale = product?.variants.find((variant) => variant.isWholesale && variant.isActive);
   const [wholesaleEnabled, setWholesaleEnabled] = useState(!!initialWholesale);
-  const [wholesale, setWholesale] = useState({ weightGrams: initialWholesale?.weightGrams ?? 5000, pricePerKgToman: initialWholesale?.pricePerKgToman ?? 0, stock: initialWholesale?.stock ?? 0 });
+  const [wholesale, setWholesale] = useState({
+    weightKg: initialWholesale ? String(initialWholesale.weightGrams / 1000) : '5',
+    pricePerKgToman: initialWholesale?.pricePerKgToman ? String(initialWholesale.pricePerKgToman) : '',
+    stockKg: initialWholesale ? String(initialWholesale.stock / 1000) : '',
+  });
+
+  const parsedVariants = useMemo(
+    () =>
+      variants.map((v) => ({
+        weightGrams: parseIntOrZero(v.weightGrams),
+        priceToman: parseIntOrZero(v.priceToman),
+        compareAtPriceToman: v.compareAtPriceToman ? parseIntOrZero(v.compareAtPriceToman) : null,
+        sku: v.sku || null,
+        stock: parseIntOrZero(v.stock),
+        isActive: v.isActive,
+      })),
+    [variants]
+  );
+
+  const parsedWholesale = useMemo(
+    () => ({
+      weightGrams: Math.round(parseDecimalOrZero(wholesale.weightKg) * 1000),
+      pricePerKgToman: parseIntOrZero(wholesale.pricePerKgToman),
+      stock: Math.round(parseDecimalOrZero(wholesale.stockKg) * 1000),
+    }),
+    [wholesale]
+  );
 
   const canSave = useMemo(
     () =>
       form.title.trim().length >= 3 &&
       /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug) &&
       form.categoryId !== '' &&
-      variants.length > 0 &&
-      variants.every((v) => v.priceToman >= 1000 && v.weightGrams >= 50) &&
-      (!wholesaleEnabled || (wholesale.weightGrams >= 50 && wholesale.pricePerKgToman >= 1000 && wholesale.stock >= 0)),
-    [form, variants, wholesaleEnabled, wholesale]
+      parsedVariants.length > 0 &&
+      parsedVariants.every((v) => v.priceToman >= 1000 && v.weightGrams >= 50) &&
+      (!wholesaleEnabled ||
+        (parsedWholesale.weightGrams >= 50 &&
+          parsedWholesale.pricePerKgToman >= 1000 &&
+          parsedWholesale.stock >= 0)),
+    [form, parsedVariants, wholesaleEnabled, parsedWholesale]
   );
+
+  const handleTitleChange = (nextTitle: string) => {
+    setForm((prev) => ({
+      ...prev,
+      title: nextTitle,
+      slug: slugLocked ? prev.slug : transliterateFaToSlug(nextTitle),
+    }));
+    setImages((prev) =>
+      prev.map((img, idx) =>
+        img.altTouched ? img : { ...img, alt: buildAutoImageAlt(nextTitle, idx) }
+      )
+    );
+  };
+
+  const regenerateSlug = () => {
+    const generated = transliterateFaToSlug(form.title);
+    if (!generated) {
+      toast.error('ابتدا عنوان محصول را وارد کنید');
+      return;
+    }
+    setForm((prev) => ({ ...prev, slug: generated }));
+    setSlugLocked(false);
+  };
 
   const save = async () => {
     setSaving(true);
@@ -522,16 +611,14 @@ function ProductFormDialog({
         shortDescription: form.shortDescription || null,
         description: form.description || null,
         attributes: attrs.filter((a) => a.key.trim() && a.value.trim()),
-        images: images.filter((i) => i.url.trim()),
-        wholesale: wholesaleEnabled ? { ...wholesale, isActive: true } : null,
-        variants: variants.map((v) => ({
-          weightGrams: v.weightGrams,
-          priceToman: v.priceToman,
-          compareAtPriceToman: v.compareAtPriceToman || null,
-          sku: v.sku || null,
-          stock: v.stock,
-          isActive: v.isActive,
-        })),
+        images: images
+          .filter((i) => i.url.trim())
+          .map((i, idx) => ({
+            url: i.url,
+            alt: i.alt?.trim() || buildAutoImageAlt(form.title, idx) || null,
+          })),
+        wholesale: wholesaleEnabled ? { ...parsedWholesale, isActive: true } : null,
+        variants: parsedVariants,
       };
       if (isEdit) {
         await apiPatch(`/api/admin/products/${product.id}`, payload);
@@ -567,18 +654,35 @@ function ProductFormDialog({
               <Input
                 id="pf-title"
                 value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                onChange={(e) => handleTitleChange(e.target.value)}
                 className="h-9 text-[12.5px]"
                 placeholder="مثلاً پسته اکبری خوش‌رنگ"
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="pf-slug">اسلاگ (لاتین) *</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="pf-slug">اسلاگ (لاتین) *</Label>
+                <button
+                  type="button"
+                  onClick={regenerateSlug}
+                  className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-brand-700 transition-colors hover:bg-brand-50"
+                  title="تولید خودکار اسلاگ از روی عنوان"
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden />
+                  تولید خودکار
+                </button>
+              </div>
               <Input
                 id="pf-slug"
                 dir="ltr"
                 value={form.slug}
-                onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase() })}
+                onChange={(e) => {
+                  setSlugLocked(true);
+                  setForm({
+                    ...form,
+                    slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, ''),
+                  });
+                }}
                 className="h-9 text-left font-mono text-[12px]"
                 placeholder="pistachio-akbari"
               />
@@ -630,7 +734,10 @@ function ProductFormDialog({
               <button
                 type="button"
                 onClick={() =>
-                  setVariants([...variants, { weightGrams: 500, priceToman: 0, stock: 0, isActive: true }])
+                  setVariants([
+                    ...variants,
+                    { weightGrams: '500', priceToman: '', compareAtPriceToman: '', stock: '', isActive: true },
+                  ])
                 }
                 className="flex h-7 items-center gap-1 rounded-lg bg-brand-50 px-2 text-[10.5px] font-black text-brand-700 hover:bg-brand-100"
               >
@@ -644,68 +751,104 @@ function ProductFormDialog({
                   key={i}
                   className="rounded-xl bg-cream-50 p-2.5 sm:rounded-none sm:bg-transparent sm:p-0"
                 >
-                  <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_1.2fr_1fr_1fr_auto]">
+                  <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-[1fr_1.25fr_0.9fr_1.15fr_auto]">
                     <div>
-                      <Label className="text-[10px] text-ink-400">وزن (گرم)</Label>
+                      <Label className="mb-1 block text-[10px] text-ink-400">وزن (گرم)</Label>
                       <Input
-                        type="number"
+                        type="text"
+                        dir="ltr"
+                        inputMode="numeric"
                         value={v.weightGrams}
-                        onChange={(e) =>
-                          setVariants(variants.map((x, j) => (j === i ? { ...x, weightGrams: Number(e.target.value) } : x)))
-                        }
-                        className="h-9 text-[12px] sm:h-8"
-                        min={50}
-                      />
-                    </div>
-                    <div>
-                      <Label className="text-[10px] text-ink-400">قیمت (تومان)</Label>
-                      <Input
-                        type="number"
-                        value={v.priceToman}
-                        onChange={(e) =>
-                          setVariants(variants.map((x, j) => (j === i ? { ...x, priceToman: Number(e.target.value) } : x)))
-                        }
-                        className="h-9 text-[12px] sm:h-8"
-                        min={0}
-                      />
-                    </div>
-                    <div>
-                      <Label className="text-[10px] text-ink-400">موجودی</Label>
-                      <Input
-                        type="number"
-                        value={v.stock}
-                        onChange={(e) =>
-                          setVariants(variants.map((x, j) => (j === i ? { ...x, stock: Number(e.target.value) } : x)))
-                        }
-                        className="h-9 text-[12px] sm:h-8"
-                        min={0}
-                      />
-                    </div>
-                    <div>
-                      <Label className="text-[10px] text-ink-400">قبل تخفیف</Label>
-                      <Input
-                        type="number"
-                        value={v.compareAtPriceToman ?? ''}
+                        onFocus={selectInputOnFocus}
                         onChange={(e) =>
                           setVariants(
                             variants.map((x, j) =>
-                              j === i ? { ...x, compareAtPriceToman: e.target.value ? Number(e.target.value) : null } : x
+                              j === i ? { ...x, weightGrams: normalizeIntegerInput(e.target.value) } : x
                             )
                           )
                         }
-                        className="h-9 text-[12px] sm:h-8"
-                        min={0}
+                        className="h-9 text-center text-[12px] sm:h-8"
+                        placeholder="250"
                       />
+                    </div>
+                    <div>
+                      <Label className="mb-1 block text-[10px] text-ink-400">قیمت (تومان)</Label>
+                      <Input
+                        type="text"
+                        dir="ltr"
+                        inputMode="numeric"
+                        value={v.priceToman}
+                        onFocus={selectInputOnFocus}
+                        onChange={(e) =>
+                          setVariants(
+                            variants.map((x, j) =>
+                              j === i ? { ...x, priceToman: normalizeIntegerInput(e.target.value) } : x
+                            )
+                          )
+                        }
+                        className="h-9 text-center text-[12px] sm:h-8"
+                        placeholder="مثلاً 489000"
+                      />
+                      {v.priceToman && (
+                        <p className="mt-0.5 text-[9.5px] font-bold text-brand-700">
+                          {formatGroupedDigits(v.priceToman)} تومان
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <Label className="mb-1 block text-[10px] text-ink-400">موجودی</Label>
+                      <Input
+                        type="text"
+                        dir="ltr"
+                        inputMode="numeric"
+                        value={v.stock}
+                        onFocus={selectInputOnFocus}
+                        onChange={(e) =>
+                          setVariants(
+                            variants.map((x, j) =>
+                              j === i ? { ...x, stock: normalizeIntegerInput(e.target.value) } : x
+                            )
+                          )
+                        }
+                        className="h-9 text-center text-[12px] sm:h-8"
+                        placeholder="20"
+                      />
+                    </div>
+                    <div>
+                      <Label className="mb-1 block text-[10px] text-ink-400">قبل تخفیف</Label>
+                      <Input
+                        type="text"
+                        dir="ltr"
+                        inputMode="numeric"
+                        value={v.compareAtPriceToman}
+                        onFocus={selectInputOnFocus}
+                        onChange={(e) =>
+                          setVariants(
+                            variants.map((x, j) =>
+                              j === i
+                                ? { ...x, compareAtPriceToman: normalizeIntegerInput(e.target.value) }
+                                : x
+                            )
+                          )
+                        }
+                        className="h-9 text-center text-[12px] sm:h-8"
+                        placeholder="—"
+                      />
+                      {v.compareAtPriceToman && (
+                        <p className="mt-0.5 text-[9.5px] font-bold text-ink-400">
+                          {formatGroupedDigits(v.compareAtPriceToman)} تومان
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
                       onClick={() => setVariants(variants.filter((_, j) => j !== i))}
                       disabled={variants.length <= 1}
-                      className="col-span-2 mt-0.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold text-red-500 transition-colors hover:bg-red-50 disabled:opacity-30 sm:col-span-1 sm:mb-0.5 sm:mt-0 sm:h-8 sm:w-8"
+                      className="col-span-2 mt-0.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold text-red-500 transition-colors hover:bg-red-50 disabled:opacity-30 sm:col-span-1 sm:mt-[18px] sm:h-8 sm:w-8"
                       aria-label="حذف واریانت"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                      حذف واریانت
+                      <span className="sm:hidden">حذف واریانت</span>
                     </button>
                   </div>
                 </div>
@@ -719,11 +862,72 @@ function ProductFormDialog({
               فعال‌سازی خرید عمده برای همکاران
             </label>
             <p className="text-[11px] leading-6 text-ink-600">همکار وزن دلخواه را از حداقل تعیین‌شده به بالا انتخاب می‌کند. مبلغ = وزن به کیلو × قیمت هر کیلو. موجودی عمده جدا از بسته‌های عادی است.</p>
-            {wholesaleEnabled && <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              <div><label htmlFor="wholesale-weight" className="text-xs font-bold">حداقل وزن خرید (کیلوگرم)</label><Input id="wholesale-weight" type="number" min={0.05} max={1000} step={0.001} value={wholesale.weightGrams / 1000} onChange={(event) => setWholesale({ ...wholesale, weightGrams: Math.round(Number(event.target.value) * 1000) })} /></div>
-              <div><label htmlFor="wholesale-price" className="text-xs font-bold">قیمت هر کیلو (تومان)</label><Input id="wholesale-price" type="number" min={1000} max={100000000} step={1} value={wholesale.pricePerKgToman} onChange={(event) => setWholesale({ ...wholesale, pricePerKgToman: Number(event.target.value) })} /></div>
-              <div><label htmlFor="wholesale-stock" className="text-xs font-bold">موجودی عمده (کیلوگرم)</label><Input id="wholesale-stock" type="number" min={0} max={1000} step={0.001} value={wholesale.stock / 1000} onChange={(event) => setWholesale({ ...wholesale, stock: Math.round(Number(event.target.value) * 1000) })} /></div>
-            </div>}
+            {wholesaleEnabled && (
+              <div className="mt-3 grid items-start gap-3 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="wholesale-weight" className="mb-1 block text-xs font-bold">
+                    حداقل وزن خرید (کیلوگرم)
+                  </label>
+                  <Input
+                    id="wholesale-weight"
+                    type="text"
+                    dir="ltr"
+                    inputMode="decimal"
+                    onFocus={selectInputOnFocus}
+                    value={wholesale.weightKg}
+                    onChange={(event) =>
+                      setWholesale({ ...wholesale, weightKg: sanitizeDecimal(event.target.value) })
+                    }
+                    placeholder="5"
+                    className="h-9 text-center text-[12px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="wholesale-price" className="mb-1 block text-xs font-bold">
+                    قیمت هر کیلو (تومان)
+                  </label>
+                  <Input
+                    id="wholesale-price"
+                    type="text"
+                    dir="ltr"
+                    inputMode="numeric"
+                    onFocus={selectInputOnFocus}
+                    value={wholesale.pricePerKgToman}
+                    onChange={(event) =>
+                      setWholesale({
+                        ...wholesale,
+                        pricePerKgToman: normalizeIntegerInput(event.target.value),
+                      })
+                    }
+                    placeholder="مثلاً 1200000"
+                    className="h-9 text-center text-[12px]"
+                  />
+                  {wholesale.pricePerKgToman && (
+                    <p className="mt-0.5 text-[10px] font-bold text-brand-700">
+                      {formatGroupedDigits(wholesale.pricePerKgToman)} تومان
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label htmlFor="wholesale-stock" className="mb-1 block text-xs font-bold">
+                    موجودی عمده (کیلوگرم)
+                  </label>
+                  <Input
+                    id="wholesale-stock"
+                    type="text"
+                    dir="ltr"
+                    inputMode="decimal"
+                    onFocus={selectInputOnFocus}
+                    value={wholesale.stockKg}
+                    onChange={(event) =>
+                      setWholesale({ ...wholesale, stockKg: sanitizeDecimal(event.target.value) })
+                    }
+                    placeholder="50"
+                    className="h-9 text-center text-[12px]"
+                  />
+                </div>
+              </div>
+            )}
           </section>
           {/* ——— تصاویر ——— */}
           <section className="rounded-2xl border border-cream-200 p-3">
@@ -731,7 +935,16 @@ function ProductFormDialog({
               <p className="text-[12px] font-black text-ink-800">تصاویر (آپلود + alt فارسی)</p>
               <button
                 type="button"
-                onClick={() => setImages([...images, { url: '', alt: '' }])}
+                onClick={() =>
+                  setImages((prev) => [
+                    ...prev,
+                    {
+                      url: '',
+                      alt: buildAutoImageAlt(form.title, prev.length),
+                      altTouched: false,
+                    },
+                  ])
+                }
                 className="flex h-7 items-center gap-1 rounded-lg bg-brand-50 px-2 text-[10.5px] font-black text-brand-700 hover:bg-brand-100"
               >
                 <PlusCircle className="h-3 w-3" aria-hidden />
@@ -753,7 +966,20 @@ function ProductFormDialog({
                       <MediaUploadField
                         value={img.url}
                         onChange={(url) =>
-                          setImages(images.map((x, j) => (j === i ? { ...x, url } : x)))
+                          setImages((prev) =>
+                            prev.map((x, j) =>
+                              j === i
+                                ? {
+                                    ...x,
+                                    url,
+                                    alt:
+                                      !x.altTouched && !x.alt?.trim()
+                                        ? buildAutoImageAlt(form.title, j)
+                                        : x.alt,
+                                  }
+                                : x
+                            )
+                          )
                         }
                         ariaLabel={`تصویر ${i + 1} محصول`}
                         kind="products"
@@ -761,12 +987,20 @@ function ProductFormDialog({
                       />
                     </div>
                     <div>
-                      <Label className="text-[10px] text-ink-400">متن alt</Label>
+                      <Label className="mb-1 block text-[10px] text-ink-400">
+                        متن alt (خودکار از روی عنوان)
+                      </Label>
                       <Input
                         value={img.alt ?? ''}
-                        onChange={(e) => setImages(images.map((x, j) => (j === i ? { ...x, alt: e.target.value } : x)))}
+                        onChange={(e) =>
+                          setImages((prev) =>
+                            prev.map((x, j) =>
+                              j === i ? { ...x, alt: e.target.value, altTouched: true } : x
+                            )
+                          )
+                        }
                         className="h-9 text-[12px] sm:h-8"
-                        placeholder="توضیح تصویر برای سئو"
+                        placeholder={buildAutoImageAlt(form.title, i) || 'توضیح تصویر برای سئو'}
                       />
                     </div>
                     <button
@@ -776,7 +1010,7 @@ function ProductFormDialog({
                       aria-label="حذف تصویر"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                      حذف تصویر
+                      <span className="sm:hidden">حذف تصویر</span>
                     </button>
                   </div>
                 </div>

@@ -9,6 +9,12 @@ import { DeleteButton, EmptyState, PageHeader, Pill, mutationError } from '@/com
 import { useApi } from '@/hooks/use-api';
 import { apiPatch, apiPost } from '@/lib/api-client';
 import { toFaDigits } from '@/lib/fa';
+import {
+  normalizeIntegerInput,
+  parseIntOrZero,
+  selectInputOnFocus,
+} from '@/lib/numeric-input';
+import { transliterateFaToSlug } from '@/lib/slug';
 import { cn } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -314,9 +320,10 @@ function CategoryFormDialog({
     description: category?.description ?? '',
     imageUrl: category?.imageUrl ?? '',
     icon: category?.icon ?? '',
-    sortOrder: category?.sortOrder ?? defaultSortOrder,
+    sortOrder: String(category?.sortOrder ?? defaultSortOrder),
     isActive: category?.isActive ?? true,
   });
+  const [slugLocked, setSlugLocked] = useState(isEdit);
   const [saving, setSaving] = useState(false);
 
   const canSave = form.title.trim().length >= 2 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug);
@@ -330,7 +337,7 @@ function CategoryFormDialog({
         description: form.description || null,
         imageUrl: form.imageUrl || null,
         icon: form.icon || null,
-        sortOrder: form.sortOrder,
+        sortOrder: parseIntOrZero(form.sortOrder),
         isActive: form.isActive,
       };
       if (isEdit) {
@@ -357,24 +364,56 @@ function CategoryFormDialog({
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="cf-title">عنوان *</Label>
               <Input
                 id="cf-title"
                 value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                onChange={(e) => {
+                  const nextTitle = e.target.value;
+                  setForm((prev) => ({
+                    ...prev,
+                    title: nextTitle,
+                    slug: slugLocked ? prev.slug : transliterateFaToSlug(nextTitle),
+                  }));
+                }}
                 className="h-9 text-[12.5px]"
                 placeholder="مثلاً پسته"
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="cf-slug">اسلاگ *</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="cf-slug">اسلاگ *</Label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const generated = transliterateFaToSlug(form.title);
+                    if (!generated) {
+                      toast.error('ابتدا عنوان دسته‌بندی را وارد کنید');
+                      return;
+                    }
+                    setForm((prev) => ({ ...prev, slug: generated }));
+                    setSlugLocked(false);
+                  }}
+                  className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-brand-700 transition-colors hover:bg-brand-50"
+                  title="تولید خودکار اسلاگ از روی عنوان"
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden />
+                  تولید خودکار
+                </button>
+              </div>
               <Input
                 id="cf-slug"
                 dir="ltr"
                 value={form.slug}
-                onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase() })}
+                onChange={(e) => {
+                  setSlugLocked(true);
+                  setForm({
+                    ...form,
+                    slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, ''),
+                  });
+                }}
                 className="h-9 text-left font-mono text-[12px]"
                 placeholder="pistachio"
               />
@@ -407,11 +446,14 @@ function CategoryFormDialog({
               <Label htmlFor="cf-order">ترتیب نمایش</Label>
               <Input
                 id="cf-order"
-                type="number"
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
                 value={form.sortOrder}
-                onChange={(e) => setForm({ ...form, sortOrder: Number(e.target.value) })}
-                className="h-9 text-[12px]"
-                min={0}
+                onFocus={selectInputOnFocus}
+                onChange={(e) => setForm({ ...form, sortOrder: normalizeIntegerInput(e.target.value) })}
+                className="h-9 text-center text-[12px]"
+                placeholder="0"
               />
             </div>
             <label className="flex items-center gap-2 pb-2 text-[12px] font-bold text-ink-700">

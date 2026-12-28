@@ -13,6 +13,12 @@ import {
 import { isVercelBlobUrl } from '@/lib/avatars';
 import { toFaDigits } from '@/lib/fa';
 import {
+  buildAutoImageAlt,
+  normalizeIntegerInput,
+  parseIntOrZero,
+  selectInputOnFocus,
+} from '@/lib/numeric-input';
+import {
   ACCEPTED_IMAGE_ATTR,
   formatUploadSummaryFa,
   isAcceptedImageFile,
@@ -44,6 +50,7 @@ const inputCls =
 export function ImagesPanel({ product, onChanged }: Props) {
   const [url, setUrl] = useState('');
   const [alt, setAlt] = useState('');
+  const [altTouched, setAltTouched] = useState(false);
   const [sortOrder, setSortOrder] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -68,6 +75,9 @@ export function ImagesPanel({ product, onChanged }: Props) {
         media: UploadedMediaSummary & { url: string };
       }>('/api/admin/media', form);
       setUrl(data.media.url);
+      if (!altTouched && !alt.trim()) {
+        setAlt(buildAutoImageAlt(product.title, product.images.length));
+      }
       toast.success(`${formatUploadSummaryFa(data.media)} — اکنون «افزودن» را بزنید`);
     } catch (e) {
       toast.error(e instanceof ApiClientError ? e.message : 'آپلود ناموفق بود');
@@ -90,13 +100,14 @@ export function ImagesPanel({ product, onChanged }: Props) {
         `/api/admin/products/${product.id}/images`,
         {
           url: cleanUrl,
-          alt: alt.trim() || undefined,
-          sortOrder: sortOrder ? parseInt(sortOrder, 10) : 0,
+          alt: alt.trim() || buildAutoImageAlt(product.title, product.images.length) || undefined,
+          sortOrder: sortOrder ? parseIntOrZero(sortOrder) : 0,
         }
       );
       onChanged(updated);
       setUrl('');
       setAlt('');
+      setAltTouched(false);
       setSortOrder('');
       toast.success('تصویر اضافه شد');
     } catch (e) {
@@ -196,19 +207,24 @@ export function ImagesPanel({ product, onChanged }: Props) {
             <span className="mb-1 block text-[10px] font-bold text-ink-500">متن جایگزین</span>
             <input
               value={alt}
-              onChange={(e) => setAlt(e.target.value)}
+              onChange={(e) => {
+                setAltTouched(true);
+                setAlt(e.target.value);
+              }}
               maxLength={120}
-              placeholder="پسته اکبری"
+              placeholder={buildAutoImageAlt(product.title, product.images.length) || 'پسته اکبری'}
               className={inputCls}
             />
           </div>
           <div>
             <span className="mb-1 block text-[10px] font-bold text-ink-500">ترتیب</span>
             <input
+              type="text"
               dir="ltr"
               inputMode="numeric"
               value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value)}
+              onFocus={selectInputOnFocus}
+              onChange={(e) => setSortOrder(normalizeIntegerInput(e.target.value))}
               placeholder="0"
               className={`${inputCls} text-center`}
             />
@@ -270,14 +286,16 @@ export function ImagesPanel({ product, onChanged }: Props) {
                 />
                 <div className="flex items-center gap-1.5">
                   <input
+                    type="text"
                     dir="ltr"
-                    type="number"
-                    min={0}
-                    max={100}
+                    inputMode="numeric"
                     defaultValue={img.sortOrder}
+                    onFocus={selectInputOnFocus}
                     onBlur={(e) => {
-                      const v = parseInt(e.target.value, 10);
-                      if (Number.isFinite(v) && v !== img.sortOrder) {
+                      const cleaned = normalizeIntegerInput(e.target.value);
+                      if (!cleaned) return;
+                      const v = parseIntOrZero(cleaned);
+                      if (v !== img.sortOrder) {
                         void patch(img.id, { sortOrder: Math.min(100, Math.max(0, v)) });
                       }
                     }}

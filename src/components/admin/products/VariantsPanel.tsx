@@ -5,6 +5,12 @@ import { Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiDelete, apiPatch, apiPost, ApiClientError } from '@/lib/api-client';
 import { formatPrice, formatWeight, toFaDigits } from '@/lib/fa';
+import {
+  formatGroupedDigits,
+  normalizeIntegerInput,
+  parseIntOrZero,
+  selectInputOnFocus,
+} from '@/lib/numeric-input';
 import type { AdminProductDetailDTO } from '@/server/services/admin/catalog-admin.service';
 
 /**
@@ -50,16 +56,13 @@ export function VariantsPanel({ product, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
 
   const parseDraft = (d: VariantDraft) => ({
-    weightGrams: parseInt(toEn(d.weightGrams), 10),
-    priceToman: parseInt(toEn(d.priceToman), 10),
-    compareAtPriceToman: toEn(d.compareAtPriceToman) ? parseInt(toEn(d.compareAtPriceToman), 10) : null,
+    weightGrams: d.weightGrams.trim() ? parseIntOrZero(d.weightGrams) : NaN,
+    priceToman: d.priceToman.trim() ? parseIntOrZero(d.priceToman) : NaN,
+    compareAtPriceToman: d.compareAtPriceToman.trim() ? parseIntOrZero(d.compareAtPriceToman) : null,
     sku: d.sku.trim() || null,
-    stock: parseInt(toEn(d.stock), 10),
+    stock: d.stock.trim() ? parseIntOrZero(d.stock) : NaN,
     isActive: d.isActive,
   });
-
-  const toEn = (s: string) =>
-    s.replace(/[۰-۹]/g, (ch) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(ch))).replace(/[^\d]/g, '');
 
   const validate = (d: VariantDraft): string | null => {
     const v = parseDraft(d);
@@ -185,31 +188,76 @@ export function VariantsPanel({ product, onChanged }: Props) {
       {/* ——— فرم افزودن ——— */}
       {showAdd && (
         <div className="mb-4 rounded-2xl border border-brand-100 bg-brand-50/50 p-3">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-5">
             <Field label="وزن (گرم) *">
-              <input dir="ltr" inputMode="numeric" value={draft.weightGrams}
-                onChange={(e) => setDraft({ ...draft, weightGrams: e.target.value })}
-                placeholder="250" className={cellInputCls} />
+              <input
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
+                value={draft.weightGrams}
+                onFocus={selectInputOnFocus}
+                onChange={(e) => setDraft({ ...draft, weightGrams: normalizeIntegerInput(e.target.value) })}
+                placeholder="250"
+                className={cellInputCls}
+              />
             </Field>
             <Field label="قیمت (تومان) *">
-              <input dir="ltr" inputMode="numeric" value={draft.priceToman}
-                onChange={(e) => setDraft({ ...draft, priceToman: e.target.value })}
-                placeholder="489000" className={cellInputCls} />
+              <input
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
+                value={draft.priceToman}
+                onFocus={selectInputOnFocus}
+                onChange={(e) => setDraft({ ...draft, priceToman: normalizeIntegerInput(e.target.value) })}
+                placeholder="مثلاً 489000"
+                className={cellInputCls}
+              />
+              {draft.priceToman && (
+                <span className="mt-0.5 block text-center text-[9.5px] font-bold text-brand-700">
+                  {formatGroupedDigits(draft.priceToman)} تومان
+                </span>
+              )}
             </Field>
             <Field label="قبل از تخفیف">
-              <input dir="ltr" inputMode="numeric" value={draft.compareAtPriceToman}
-                onChange={(e) => setDraft({ ...draft, compareAtPriceToman: e.target.value })}
-                placeholder="—" className={cellInputCls} />
+              <input
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
+                value={draft.compareAtPriceToman}
+                onFocus={selectInputOnFocus}
+                onChange={(e) =>
+                  setDraft({ ...draft, compareAtPriceToman: normalizeIntegerInput(e.target.value) })
+                }
+                placeholder="—"
+                className={cellInputCls}
+              />
+              {draft.compareAtPriceToman && (
+                <span className="mt-0.5 block text-center text-[9.5px] font-bold text-ink-400">
+                  {formatGroupedDigits(draft.compareAtPriceToman)} تومان
+                </span>
+              )}
             </Field>
             <Field label="موجودی *">
-              <input dir="ltr" inputMode="numeric" value={draft.stock}
-                onChange={(e) => setDraft({ ...draft, stock: e.target.value })}
-                placeholder="20" className={cellInputCls} />
+              <input
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
+                value={draft.stock}
+                onFocus={selectInputOnFocus}
+                onChange={(e) => setDraft({ ...draft, stock: normalizeIntegerInput(e.target.value) })}
+                placeholder="20"
+                className={cellInputCls}
+              />
             </Field>
             <Field label="SKU">
-              <input dir="ltr" value={draft.sku}
+              <input
+                type="text"
+                dir="ltr"
+                value={draft.sku}
                 onChange={(e) => setDraft({ ...draft, sku: e.target.value })}
-                placeholder="PST-250" className={cellInputCls} />
+                placeholder="PST-250"
+                className={cellInputCls}
+              />
             </Field>
           </div>
           <div className="mt-2.5 flex items-center justify-between">
@@ -251,30 +299,84 @@ export function VariantsPanel({ product, onChanged }: Props) {
               {product.variants.map((v) =>
                 editingId === v.id ? (
                   <tr key={v.id} className="border-b border-cream-100 bg-brand-50/40">
-                    <td className="py-2 pl-2">
-                      <input dir="ltr" inputMode="numeric" value={editDraft.weightGrams}
-                        onChange={(e) => setEditDraft({ ...editDraft, weightGrams: e.target.value })}
-                        className={cellInputCls} aria-label="وزن" />
+                    <td className="py-2 pl-2 align-top">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        inputMode="numeric"
+                        value={editDraft.weightGrams}
+                        onFocus={selectInputOnFocus}
+                        onChange={(e) =>
+                          setEditDraft({ ...editDraft, weightGrams: normalizeIntegerInput(e.target.value) })
+                        }
+                        className={cellInputCls}
+                        aria-label="وزن"
+                      />
                     </td>
-                    <td className="py-2 pl-2">
-                      <input dir="ltr" inputMode="numeric" value={editDraft.priceToman}
-                        onChange={(e) => setEditDraft({ ...editDraft, priceToman: e.target.value })}
-                        className={cellInputCls} aria-label="قیمت" />
+                    <td className="py-2 pl-2 align-top">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        inputMode="numeric"
+                        value={editDraft.priceToman}
+                        onFocus={selectInputOnFocus}
+                        onChange={(e) =>
+                          setEditDraft({ ...editDraft, priceToman: normalizeIntegerInput(e.target.value) })
+                        }
+                        className={cellInputCls}
+                        aria-label="قیمت"
+                      />
+                      {editDraft.priceToman && (
+                        <span className="mt-0.5 block text-center text-[9.5px] font-bold text-brand-700">
+                          {formatGroupedDigits(editDraft.priceToman)} تومان
+                        </span>
+                      )}
                     </td>
-                    <td className="py-2 pl-2">
-                      <input dir="ltr" inputMode="numeric" value={editDraft.compareAtPriceToman}
-                        onChange={(e) => setEditDraft({ ...editDraft, compareAtPriceToman: e.target.value })}
-                        className={cellInputCls} aria-label="قبل از تخفیف" />
+                    <td className="py-2 pl-2 align-top">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        inputMode="numeric"
+                        value={editDraft.compareAtPriceToman}
+                        onFocus={selectInputOnFocus}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            compareAtPriceToman: normalizeIntegerInput(e.target.value),
+                          })
+                        }
+                        className={cellInputCls}
+                        aria-label="قبل از تخفیف"
+                      />
+                      {editDraft.compareAtPriceToman && (
+                        <span className="mt-0.5 block text-center text-[9.5px] font-bold text-ink-400">
+                          {formatGroupedDigits(editDraft.compareAtPriceToman)} تومان
+                        </span>
+                      )}
                     </td>
-                    <td className="py-2 pl-2">
-                      <input dir="ltr" inputMode="numeric" value={editDraft.stock}
-                        onChange={(e) => setEditDraft({ ...editDraft, stock: e.target.value })}
-                        className={cellInputCls} aria-label="موجودی" />
+                    <td className="py-2 pl-2 align-top">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        inputMode="numeric"
+                        value={editDraft.stock}
+                        onFocus={selectInputOnFocus}
+                        onChange={(e) =>
+                          setEditDraft({ ...editDraft, stock: normalizeIntegerInput(e.target.value) })
+                        }
+                        className={cellInputCls}
+                        aria-label="موجودی"
+                      />
                     </td>
-                    <td className="py-2 pl-2">
-                      <input dir="ltr" value={editDraft.sku}
+                    <td className="py-2 pl-2 align-top">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={editDraft.sku}
                         onChange={(e) => setEditDraft({ ...editDraft, sku: e.target.value })}
-                        className={cellInputCls} aria-label="SKU" />
+                        className={cellInputCls}
+                        aria-label="SKU"
+                      />
                     </td>
                     <td className="py-2">
                       <input type="checkbox" checked={editDraft.isActive}

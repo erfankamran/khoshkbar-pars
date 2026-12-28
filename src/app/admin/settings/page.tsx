@@ -31,6 +31,12 @@ import { useApi } from '@/hooks/use-api';
 import { apiPost, apiPut } from '@/lib/api-client';
 import { normalizePhone } from '@/lib/phone';
 import { toFaDigits } from '@/lib/fa';
+import {
+  formatGroupedDigits,
+  normalizeIntegerInput,
+  parseIntOrZero,
+  selectInputOnFocus,
+} from '@/lib/numeric-input';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -723,12 +729,21 @@ function SettingsContent() {
                         <p className="mb-2 mt-0.5 text-[10.5px] leading-5 text-ink-400">{s.description}</p>
                         <Input
                           id={`st-${key}`}
-                          type="number"
+                          type="text"
+                          dir="ltr"
+                          inputMode="numeric"
                           value={values[key] ?? ''}
-                          onChange={(e) => setVal(key, e.target.value)}
-                          className="h-9 w-44 text-[12.5px]"
-                          min={0}
+                          onFocus={selectInputOnFocus}
+                          onChange={(e) => setVal(key, normalizeIntegerInput(e.target.value))}
+                          className="h-9 w-44 text-center text-[12.5px]"
+                          placeholder="0"
                         />
+                        {values[key] && (
+                          <p className="mt-1 text-[10px] font-bold text-brand-700">
+                            {formatGroupedDigits(values[key])}{' '}
+                            {key.endsWith('Toman') ? 'تومان' : key === 'splash.durationMs' ? 'میلی‌ثانیه' : ''}
+                          </p>
+                        )}
                       </div>
                     );
                   }
@@ -808,11 +823,18 @@ function SettingsContent() {
                               </Label>
                               <Input
                                 id={`m-cost-${i}`}
-                                type="number"
-                                min={0}
-                                value={m.costToman}
-                                onChange={(e) => updateMethod(i, { costToman: Number(e.target.value) })}
-                                className="h-8 text-[12px]"
+                                type="text"
+                                dir="ltr"
+                                inputMode="numeric"
+                                value={m.costToman ? String(m.costToman) : ''}
+                                onFocus={selectInputOnFocus}
+                                onChange={(e) =>
+                                  updateMethod(i, {
+                                    costToman: parseIntOrZero(normalizeIntegerInput(e.target.value)),
+                                  })
+                                }
+                                placeholder="0"
+                                className="h-8 text-center text-[12px]"
                               />
                             </div>
                             <div className="min-w-32 flex-1">

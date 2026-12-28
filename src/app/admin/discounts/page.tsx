@@ -16,6 +16,12 @@ import { useApi } from '@/hooks/use-api';
 import { apiPatch, apiPost } from '@/lib/api-client';
 import { formatPrice, toFaDigits } from '@/lib/fa';
 import { formatJalaliDate } from '@/lib/jalali';
+import {
+  formatGroupedDigits,
+  normalizeIntegerInput,
+  parseIntOrZero,
+  selectInputOnFocus,
+} from '@/lib/numeric-input';
 import { Switch } from '@/components/ui/switch';
 import {
   Dialog,
@@ -280,20 +286,25 @@ function DiscountFormDialog({
   const [form, setForm] = useState({
     code: discount?.code ?? '',
     type: discount?.type ?? 'PERCENT',
-    value: discount?.value ?? 10,
-    minSubtotalToman: discount?.minSubtotalToman ?? 0,
-    maxDiscountToman: discount?.maxDiscountToman ?? 0,
-    usageLimit: discount?.usageLimit ?? 0,
+    value: discount?.value ? String(discount.value) : '',
+    minSubtotalToman: discount?.minSubtotalToman ? String(discount.minSubtotalToman) : '',
+    maxDiscountToman: discount?.maxDiscountToman ? String(discount.maxDiscountToman) : '',
+    usageLimit: discount?.usageLimit ? String(discount.usageLimit) : '',
     startsAt: discount?.startsAt ? discount.startsAt.slice(0, 10) : '',
     expiresAt: discount?.expiresAt ? discount.expiresAt.slice(0, 10) : '',
     isActive: discount?.isActive ?? true,
   });
   const [saving, setSaving] = useState(false);
 
+  const parsedValue = parseIntOrZero(form.value);
+  const parsedMinSubtotal = parseIntOrZero(form.minSubtotalToman);
+  const parsedMaxDiscount = parseIntOrZero(form.maxDiscountToman);
+  const parsedUsageLimit = parseIntOrZero(form.usageLimit);
+
   const canSave =
     /^[A-Za-z0-9-]{3,24}$/.test(form.code) &&
-    form.value >= 1 &&
-    (form.type !== 'PERCENT' || form.value <= 100);
+    parsedValue >= 1 &&
+    (form.type !== 'PERCENT' || parsedValue <= 100);
 
   const save = async () => {
     setSaving(true);
@@ -301,10 +312,10 @@ function DiscountFormDialog({
       const payload = {
         ...(isEdit ? {} : { code: form.code.toUpperCase() }),
         type: form.type as 'PERCENT' | 'FIXED',
-        value: form.value,
-        minSubtotalToman: form.minSubtotalToman > 0 ? form.minSubtotalToman : null,
-        maxDiscountToman: form.maxDiscountToman > 0 ? form.maxDiscountToman : null,
-        usageLimit: form.usageLimit > 0 ? form.usageLimit : null,
+        value: parsedValue,
+        minSubtotalToman: parsedMinSubtotal > 0 ? parsedMinSubtotal : null,
+        maxDiscountToman: parsedMaxDiscount > 0 ? parsedMaxDiscount : null,
+        usageLimit: parsedUsageLimit > 0 ? parsedUsageLimit : null,
         startsAt: form.startsAt ? new Date(`${form.startsAt}T00:00:00+03:30`).toISOString() : null,
         expiresAt: form.expiresAt ? new Date(`${form.expiresAt}T23:59:59+03:30`).toISOString() : null,
         isActive: form.isActive,
@@ -365,37 +376,64 @@ function DiscountFormDialog({
               </Label>
               <Input
                 id="df-value"
-                type="number"
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
                 value={form.value}
-                onChange={(e) => setForm({ ...form, value: Number(e.target.value) })}
-                className="h-9 text-[12px]"
-                min={1}
-                max={form.type === 'PERCENT' ? 100 : undefined}
+                onFocus={selectInputOnFocus}
+                onChange={(e) => setForm({ ...form, value: normalizeIntegerInput(e.target.value) })}
+                className="h-9 text-center text-[12px]"
+                placeholder={form.type === 'PERCENT' ? 'مثلاً 10' : 'مثلاً 50000'}
               />
+              {form.type === 'FIXED' && form.value && (
+                <p className="text-[10px] font-bold text-brand-700">
+                  {formatGroupedDigits(form.value)} تومان
+                </p>
+              )}
             </div>
           </div>
-          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="df-min">حداقل مبلغ سبد (تومان)</Label>
               <Input
                 id="df-min"
-                type="number"
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
                 value={form.minSubtotalToman}
-                onChange={(e) => setForm({ ...form, minSubtotalToman: Number(e.target.value) })}
-                className="h-9 text-[12px]"
-                min={0}
+                onFocus={selectInputOnFocus}
+                onChange={(e) =>
+                  setForm({ ...form, minSubtotalToman: normalizeIntegerInput(e.target.value) })
+                }
+                className="h-9 text-center text-[12px]"
+                placeholder="بدون محدودیت"
               />
+              {form.minSubtotalToman && (
+                <p className="text-[10px] font-bold text-ink-500">
+                  {formatGroupedDigits(form.minSubtotalToman)} تومان
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="df-max">سقف تخفیف (تومان)</Label>
               <Input
                 id="df-max"
-                type="number"
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
                 value={form.maxDiscountToman}
-                onChange={(e) => setForm({ ...form, maxDiscountToman: Number(e.target.value) })}
-                className="h-9 text-[12px]"
-                min={0}
+                onFocus={selectInputOnFocus}
+                onChange={(e) =>
+                  setForm({ ...form, maxDiscountToman: normalizeIntegerInput(e.target.value) })
+                }
+                className="h-9 text-center text-[12px]"
+                placeholder="بدون سقف"
               />
+              {form.maxDiscountToman && (
+                <p className="text-[10px] font-bold text-ink-500">
+                  {formatGroupedDigits(form.maxDiscountToman)} تومان
+                </p>
+              )}
             </div>
           </div>
           <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
@@ -403,11 +441,16 @@ function DiscountFormDialog({
               <Label htmlFor="df-limit">سقف مصرف</Label>
               <Input
                 id="df-limit"
-                type="number"
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
                 value={form.usageLimit}
-                onChange={(e) => setForm({ ...form, usageLimit: Number(e.target.value) })}
-                className="h-9 text-[12px]"
-                min={0}
+                onFocus={selectInputOnFocus}
+                onChange={(e) =>
+                  setForm({ ...form, usageLimit: normalizeIntegerInput(e.target.value) })
+                }
+                className="h-9 text-center text-[12px]"
+                placeholder="نامحدود"
               />
             </div>
             <div className="space-y-1.5">
