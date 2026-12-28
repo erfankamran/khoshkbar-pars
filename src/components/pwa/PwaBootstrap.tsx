@@ -34,6 +34,33 @@ export function PwaBootstrap() {
     setIsStandalone(mqStandalone.matches);
     setIsIos(isIos);
 
+    // ——— پاک‌سازی خودکار کش مرورگر با هر دیپلوی جدید (بدون دست‌زدن به نشست و سبد خرید) ———
+    const currentBuildId = (process.env.NEXT_PUBLIC_APP_BUILD_ID ?? '').trim();
+    const buildIdChanged = (() => {
+      if (!currentBuildId || currentBuildId === 'dev') return false;
+      try {
+        const storageKey = 'pars:build-id';
+        const prevBuildId = window.localStorage.getItem(storageKey);
+        if (prevBuildId !== currentBuildId) {
+          window.localStorage.setItem(storageKey, currentBuildId);
+          return Boolean(prevBuildId);
+        }
+      } catch {
+        /* localStorage ممکن است در حالت خصوصی محدود باشد */
+      }
+      return false;
+    })();
+
+    if (buildIdChanged && 'caches' in window) {
+      const keepName = `pars-pwa-${currentBuildId}`;
+      void window.caches
+        .keys()
+        .then((names) =>
+          Promise.all(names.filter((n) => n !== keepName).map((n) => window.caches.delete(n)))
+        )
+        .catch(() => {});
+    }
+
     // ——— ثبت Service Worker با بررسی فوری نسخه جدید (پاک‌سازی کش‌های قدیمی کاربران) ———
     let onVisibilityChange: (() => void) | null = null;
     if ('serviceWorker' in navigator) {
@@ -41,6 +68,13 @@ export function PwaBootstrap() {
         .register('/sw.js', { scope: '/', updateViaCache: 'none' })
         .then((registration) => {
           setSwReady();
+          if (buildIdChanged && registration.active) {
+            try {
+              registration.active.postMessage({ type: 'CLEAR_ALL_CACHES' });
+            } catch {
+              /* بی‌صدا */
+            }
+          }
           void registration.update().catch(() => {});
           onVisibilityChange = () => {
             if (document.visibilityState === 'visible') {

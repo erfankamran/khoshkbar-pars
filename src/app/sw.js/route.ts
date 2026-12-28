@@ -1,28 +1,46 @@
-/*
- * پارس — Service Worker (فاز ۱۰ — PWA کامل: آفلاین + Push)
+export const dynamic = 'force-dynamic';
+
+/**
+ * GET /sw.js — Service Worker پویا متصل به شناسه کامیت/دیپلوی
+ *
+ * با هر پوش به گیتهاب و دیپلوی جدید، مقدار VERSION خودکار عوض می‌شود؛
+ * مرورگر کاربران بلافاصله تغییر فایل /sw.js را تشخیص می‌دهد، نسخه جدید
+ * را فعال می‌کند و تمام کش‌های نسخه قبلی را پاک می‌سازد (بدون دست‌زدن به
+ * نشست ورود و سبد خرید).
+ */
+function resolveSwVersion(): string {
+  const rawCommit = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || '').slice(0, 8);
+  const rawDeploy = (process.env.VERCEL_DEPLOYMENT_ID || '').replace(/^dpl_/, '').slice(0, 10);
+  const raw =
+    process.env.NEXT_PUBLIC_APP_BUILD_ID ||
+    [rawCommit, rawDeploy].filter(Boolean).join('-') ||
+    'pars-v11';
+  const safe = raw.replace(/[^a-zA-Z0-9_-]/g, '') || 'pars-v11';
+  return `pars-pwa-${safe}`;
+}
+
+export async function GET() {
+  const version = resolveSwVersion();
+
+  const source = `/*
+ * پارس — Service Worker (تولید خودکار نسخه برای پاک‌سازی کش بعد از هر دیپلوی)
  *
  * استراتژی‌ها:
- * - استاتیک تغییرناپذیر (_next/static، /icons/، /images/) → Cache-First
- *   (فایل‌های Next هش نام دارند؛ اگر 200 نبود کش نمی‌شود)
- * - ناوبری‌ها (HTML) → Network-First با بازگشت به کش و در نهایت /offline.html
- * - هیچ‌گاه پاسخ‌های /api/ کش نمی‌شوند (قیمت، موجودی و داده‌های حساس)
- * - Push: نمایش اعلان فارسی RTL با آیکون؛ کلیک → تمرکز/بازکردن مقصد
- *
- * نسخه کش با هر تغییر این فایل باید bump شود.
+ * - استاتیک برند (/icons/، /images/) → Cache-First
+ * - chunks بیلد (_next/static/) → Network-First (آفلاین از کش)
+ * - ناوبری‌ها (HTML) → همیشه شبکه (بدون کش میان حساب‌های کاربری)
+ * - /api/ → هرگز کش نمی‌شود
+ * - Push: نمایش اعلان فارسی RTL
  */
-const VERSION = 'pars-pwa-v10-home-header';
+const VERSION = ${JSON.stringify(version)};
 const OFFLINE_URL = '/offline.html';
 
-// برند assets واقعاً تغییرناپذیر — Cache-First امن
-const IMMUTABLE = /^\/(icons|images)\//;
-// chunks بیلد — در production تغییرناپذیرند اما در dev محتوای همان نشانی
-// عوض می‌شود؛ Network-First تا همیشه کد تازه اجرا شود (آفلاین → کش)
-const BUILD = /^\/_next\/static\//;
+const IMMUTABLE = /^\\/(icons|images)\\//;
+const BUILD = /^\\/_next\\/static\\//;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      // پیش‌کش صفحه آفلاین — تنها منبعی که قبل از اولین بازدید لازم است
       const cache = await caches.open(VERSION);
       await cache.add(OFFLINE_URL);
       self.skipWaiting();
@@ -42,7 +60,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// امکان پاک‌سازی دستی همه کش‌ها از کلاینت (بدون دست‌زدن به نشست و سبد خرید)
+// امکان پاک‌سازی دستی/خودکار همه کش‌ها از کلاینت (بدون دست‌زدن به نشست و سبد خرید)
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'CLEAR_ALL_CACHES') {
     event.waitUntil(
@@ -62,10 +80,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  // داده‌های زنده فروشگاه هرگز کش نمی‌شوند
   if (url.pathname.startsWith('/api/')) return;
 
-  // ——— برند assets: Cache-First ———
   if (IMMUTABLE.test(url.pathname)) {
     event.respondWith(
       (async () => {
@@ -83,7 +99,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // ——— chunks بیلد: Network-First (تازه بودن کد؛ آفلاین از کش) ———
   if (BUILD.test(url.pathname)) {
     event.respondWith(
       (async () => {
@@ -120,13 +135,11 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-// ——— Push (فاز ۱۰) ———
 self.addEventListener('push', (event) => {
   let payload = { title: 'فروشگاه پارس', body: 'اعلان جدید', url: '/' };
   try {
     if (event.data) payload = { ...payload, ...event.data.json() };
   } catch {
-    // بدنه متنی ساده
     if (event.data) payload.body = event.data.text();
   }
 
@@ -165,7 +178,6 @@ self.addEventListener('notificationclick', (event) => {
         type: 'window',
         includeUncontrolled: true,
       });
-      // پنجره باز اپ → تمرکز و هدایت به مقصد
       for (const client of clientList) {
         if ('focus' in client) {
           await client.focus();
@@ -179,8 +191,20 @@ self.addEventListener('notificationclick', (event) => {
           return;
         }
       }
-      // پنجره‌ای باز نیست → باز کردن جدید
       await self.clients.openWindow(target);
     })()
   );
 });
+`;
+
+  return new Response(source, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      Pragma: 'no-cache',
+      Expires: '0',
+      'Service-Worker-Allowed': '/',
+    },
+  });
+}

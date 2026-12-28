@@ -6,12 +6,24 @@ import type { NextConfig } from "next";
 // کد مادر اصلاً داخل باندل قرار نمی‌گیرند (مسیر آزمایشی به‌کلی حذف می‌شود).
 const DEV_MODE = process.env.NEXT_PUBLIC_DEV_MODE === "true";
 
+// ——— شناسه یکتای کش برای هر پوش/دیپلوی ———
+// روی Vercel با هر کامیت گیتهاب یا Redeploy مقدار جدید تولید می‌شود تا
+// کش Service Worker، مرورگر و کش سرور (unstable_cache) به‌صورت خودکار باطل شوند.
+const RAW_COMMIT = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || "").slice(0, 8);
+const RAW_DEPLOY = (process.env.VERCEL_DEPLOYMENT_ID || "").replace(/^dpl_/, "").slice(0, 10);
+const BUILD_CACHE_ID = (
+  process.env.NEXT_PUBLIC_APP_BUILD_ID ||
+  [RAW_COMMIT, RAW_DEPLOY].filter(Boolean).join("-") ||
+  (process.env.NODE_ENV === "production" ? `v${Math.floor(Date.now() / 60000)}` : "dev")
+).replace(/[^a-zA-Z0-9_-]/g, "");
+
 const nextConfig: NextConfig = {
   // ——— متغیرهای درون‌بندی‌شدهٔ باندل (منبع: .env) ———
-  // فقط مقادیر «عمومی» (کدهای نمایشی OTP) اینجا inline می‌شوند؛ اسرار
+  // فقط مقادیر «عمومی» (کدهای نمایشی OTP و شناسه غیرحساس بیلد) اینجا inline می‌شوند؛ اسرار
   // (AUTH_SECRET / VAPID_*) هرگز از این مسیر عبور نمی‌کنند تا به کلاینت نشت نکنند.
   env: {
     NEXT_PUBLIC_DEV_MODE: DEV_MODE ? "true" : "false",
+    NEXT_PUBLIC_APP_BUILD_ID: BUILD_CACHE_ID,
     ...(DEV_MODE
       ? {
           OTP_MASTER_CODE: process.env.OTP_MASTER_CODE || "123456",

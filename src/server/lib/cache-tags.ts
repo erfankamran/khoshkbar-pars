@@ -1,6 +1,17 @@
 import { revalidateTag } from 'next/cache';
-// Separate local/test databases and invalidate earlier cached storefront payloads.
-export const STORE_CACHE_SCOPE = `partners-per-kg-v4:${process.env.DATABASE_URL ?? 'default'}`;
+
+// با هر پوش جدید به گیتهاب و دیپلوی روی سرور، این شناسه عوض می‌شود تا
+// کش‌های سمت سرور (unstable_cache) به‌صورت خودکار بی‌اعتبار و بازسازی شوند.
+const DEPLOY_CACHE_ID = (
+  process.env.NEXT_PUBLIC_APP_BUILD_ID ||
+  process.env.VERCEL_DEPLOYMENT_ID ||
+  process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ||
+  process.env.GITHUB_SHA?.slice(0, 12) ||
+  'v4'
+).replace(/[^a-zA-Z0-9_-]/g, '');
+
+// Separate local/test databases and invalidate earlier cached storefront payloads on every deploy.
+export const STORE_CACHE_SCOPE = `partners-per-kg-${DEPLOY_CACHE_ID}:${process.env.DATABASE_URL ?? 'default'}`;
 
 /**
  * برچسب‌های کش لایه خواندن (بازبینی پرفورمنس)
