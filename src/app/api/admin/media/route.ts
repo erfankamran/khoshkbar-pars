@@ -8,6 +8,8 @@ import {
 } from '@/server/services/media.service';
 import { ApiError, handleError, ok } from '@/server/lib/api';
 
+export const runtime = 'nodejs';
+export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 /**

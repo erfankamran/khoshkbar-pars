@@ -12,10 +12,83 @@ import {
 import { isVercelBlobUrl } from '@/lib/avatars';
 import { db } from '@/lib/db';
 
+function getBlobToken(): string | undefined {
+  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+  return token ? token : undefined;
+}
+
 function isVercelBlobConfigured(): boolean {
   return Boolean(
-    process.env.BLOB_READ_WRITE_TOKEN?.trim() ||
+    getBlobToken() ||
       (process.env.VERCEL_OIDC_TOKEN?.trim() && process.env.BLOB_STORE_ID?.trim())
+  );
+}
+
+/** تبدیل خطاهای Vercel Blob به پیام فارسی شفاف بدون افشای کلیدها */
+function mapBlobError(err: unknown, action: 'upload' | 'list' | 'delete'): ApiError {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error(`[media] Vercel Blob ${action} failed:`, err);
+
+  if (/private store|cannot use public access/i.test(msg)) {
+    return new ApiError(
+      503,
+      'BLOB_ACCESS_MISMATCH',
+      'فضای ذخیره‌سازی Vercel Blob به صورت خصوصی (Private) ساخته شده است؛ لطفاً دسترسی Public را فعال کنید یا یک Store عمومی متصل کنید.'
+    );
+  }
+  if (/store does not exist|store.*not found/i.test(msg)) {
+    return new ApiError(
+      503,
+      'BLOB_STORE_NOT_FOUND',
+      'فضای ذخیره‌سازی Vercel Blob متصل به توکن فعلی یافت نشد؛ Store را در تنظیمات Vercel بررسی و متغیر BLOB_READ_WRITE_TOKEN را به‌روز کنید.'
+    );
+  }
+  if (/no blob credentials|no read-write token|forbidden|unauthorized|invalid token|401|403/i.test(msg)) {
+    return new ApiError(
+      503,
+      'BLOB_AUTH_ERROR',
+      'احراز هویت فضای ذخیره‌سازی ابری (Vercel Blob) ناموفق است؛ متغیر BLOB_READ_WRITE_TOKEN را در تنظیمات سرور بررسی کنید.'
+    );
+  }
+  if (/quota|limit|storage.*full|402|429/i.test(msg)) {
+    return new ApiError(
+      507,
+      'STORAGE_FULL',
+      'سقف مصرف فضای ذخیره‌سازی ابری (Vercel Blob) پر شده است.'
+    );
+  }
+  return new ApiError(
+    502,
+    'STORAGE_ERROR',
+    action === 'upload'
+      ? 'آپلود تصویر در فضای ذخیره‌سازی ابری انجام نشد — دوباره تلاش کنید.'
+      : action === 'delete'
+        ? 'حذف تصویر از فضای ذخیره‌سازی ابری انجام نشد.'
+        : 'دریافت فهرست تصاویر از فضای ذخیره‌سازی ابری انجام نشد.'
+  );
+}
+
+/** تبدیل خطاهای دیسک (مانند EROFS روی سرورهای read-only) به پیام فارسی شفاف */
+function mapFsError(err: unknown, action: 'upload' | 'delete'): ApiError {
+  const code = (err as { code?: string } | null)?.code;
+  console.error(`[media] local fs ${action} failed (${code ?? 'unknown'}):`, err);
+
+  if (code === 'EROFS' || code === 'EACCES' || code === 'EPERM') {
+    return new ApiError(
+      503,
+      'STORAGE_NOT_CONFIGURED',
+      'روی این سرور اجازه نوشتن فایل وجود ندارد. برای ذخیره تصاویر، فضای ذخیره‌سازی ابری Vercel Blob (متغیر BLOB_READ_WRITE_TOKEN) را متصل و دوباره دیپلوی کنید.'
+    );
+  }
+  if (code === 'ENOSPC') {
+    return new ApiError(507, 'STORAGE_FULL', 'فضای دیسک سرور برای ذخیره تصویر کافی نیست.');
+  }
+  return new ApiError(
+    500,
+    'STORAGE_ERROR',
+    action === 'upload'
+      ? 'ذخیره تصویر روی دیسک سرور انجام نشد.'
+      : 'حذف تصویر از دیسک سرور انجام نشد.'
   );
 }
 
@@ -146,32 +219,42 @@ export async function saveUploadedImage(
   const blobPath = `${kind}/${yyyy}/${mm}/${fileName}`;
 
   if (isVercelBlobConfigured()) {
-    const blob = await put(blobPath, optimized.buffer, {
-      access: 'public',
-      addRandomSuffix: false,
-      contentType: optimized.mime,
-      cacheControlMaxAge: 31536000,
-    });
-    return {
-      filePath: blob.pathname,
-      url: blob.url,
-      mime: optimized.mime,
-      bytes: optimized.bytes,
-      width: optimized.width,
-      height: optimized.height,
-      originalBytes: optimized.originalBytes,
-      originalMime: optimized.originalMime,
-      savingsPercent: optimized.savingsPercent,
-      convertedToWebp: optimized.convertedToWebp,
-    };
+    const token = getBlobToken();
+    try {
+      const blob = await put(blobPath, optimized.buffer, {
+        access: 'public',
+        addRandomSuffix: false,
+        contentType: optimized.mime,
+        cacheControlMaxAge: 31536000,
+        ...(token ? { token } : {}),
+      });
+      return {
+        filePath: blob.pathname,
+        url: blob.url,
+        mime: optimized.mime,
+        bytes: optimized.bytes,
+        width: optimized.width,
+        height: optimized.height,
+        originalBytes: optimized.originalBytes,
+        originalMime: optimized.originalMime,
+        savingsPercent: optimized.savingsPercent,
+        convertedToWebp: optimized.convertedToWebp,
+      };
+    } catch (err) {
+      throw mapBlobError(err, 'upload');
+    }
   }
 
   const normalizedRelative = `${kind}/${yyyy}/${mm}/${fileName}`;
   const absolutePath = resolveMediaPath([kind, yyyy, mm, fileName]);
 
   // ۵) نوشتن — mkdir recursive پس‌وند تاریخ را در صورت نیاز می‌سازد
-  await mkdir(path.dirname(absolutePath), { recursive: true });
-  await writeFile(absolutePath, optimized.buffer);
+  try {
+    await mkdir(path.dirname(absolutePath), { recursive: true });
+    await writeFile(absolutePath, optimized.buffer);
+  } catch (err) {
+    throw mapFsError(err, 'upload');
+  }
 
   return {
     filePath: normalizedRelative,
@@ -256,28 +339,34 @@ export interface MediaFile {
  */
 export async function listMediaFiles(max = 600): Promise<MediaFile[]> {
   if (isVercelBlobConfigured()) {
+    const token = getBlobToken();
     const out: MediaFile[] = [];
     let cursor: string | undefined;
-    do {
-      const page = await list({
-        limit: Math.min(max - out.length, 1000),
-        cursor,
-      });
-      for (const blob of page.blobs) {
-        if (out.length >= max) break;
-        const ext = path.posix.extname(blob.pathname).slice(1).toLowerCase();
-        if (!EXTENSIONS.has(ext)) continue;
-        out.push({
-          url: blob.url,
-          filePath: blob.pathname,
-          kind: blob.pathname.split('/')[0] ?? 'general',
-          mime: MIME_BY_EXT[ext] ?? 'application/octet-stream',
-          bytes: blob.size,
-          mtime: blob.uploadedAt.toISOString(),
+    try {
+      do {
+        const page = await list({
+          limit: Math.min(max - out.length, 1000),
+          cursor,
+          ...(token ? { token } : {}),
         });
-      }
-      cursor = page.hasMore ? page.cursor : undefined;
-    } while (cursor && out.length < max);
+        for (const blob of page.blobs) {
+          if (out.length >= max) break;
+          const ext = path.posix.extname(blob.pathname).slice(1).toLowerCase();
+          if (!EXTENSIONS.has(ext)) continue;
+          out.push({
+            url: blob.url,
+            filePath: blob.pathname,
+            kind: blob.pathname.split('/')[0] ?? 'general',
+            mime: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+            bytes: blob.size,
+            mtime: blob.uploadedAt.toISOString(),
+          });
+        }
+        cursor = page.hasMore ? page.cursor : undefined;
+      } while (cursor && out.length < max);
+    } catch (err) {
+      throw mapBlobError(err, 'list');
+    }
 
     out.sort((a, b) => (a.mtime < b.mtime ? 1 : -1));
     return out.slice(0, max);
@@ -388,7 +477,12 @@ export async function deleteMediaFile(url: string): Promise<{ deleted: string }>
         `این تصویر در حال استفاده است: ${refs.join('، ')} — ابتدا آن را از این بخش‌ها حذف کنید`
       );
     }
-    await del(url);
+    try {
+      const token = getBlobToken();
+      await del(url, token ? { token } : undefined);
+    } catch (err) {
+      throw mapBlobError(err, 'delete');
+    }
     return { deleted: url };
   }
 
@@ -416,8 +510,11 @@ export async function deleteMediaFile(url: string): Promise<{ deleted: string }>
 
   try {
     await unlink(absolutePath);
-  } catch {
-    throw new ApiError(404, 'NOT_FOUND', 'فایل روی دیسک پیدا نشد');
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code === 'ENOENT') {
+      throw new ApiError(404, 'NOT_FOUND', 'فایل روی دیسک پیدا نشد');
+    }
+    throw mapFsError(err, 'delete');
   }
   return { deleted: url };
 }

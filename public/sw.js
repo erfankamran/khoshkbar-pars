@@ -10,7 +10,7 @@
  *
  * نسخه کش با هر تغییر این فایل باید bump شود.
  */
-const VERSION = 'pars-pwa-v8-cache-reset';
+const VERSION = 'pars-pwa-v9-upload-fix';
 const OFFLINE_URL = '/offline.html';
 
 // برند assets واقعاً تغییرناپذیر — Cache-First امن

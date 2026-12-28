@@ -1,4 +1,4 @@
-import sharp, { type Metadata } from 'sharp';
+import type { Metadata } from 'sharp';
 import { ApiError } from '@/server/lib/api';
 
 /**
@@ -13,6 +13,8 @@ import { ApiError } from '@/server/lib/api';
  * - حفظ انیمیشن GIFهای متحرک (تبدیل به WebP متحرک یا حفظ GIF در صورت کوچک‌تر بودن)
  * - جلوگیری از کاهش کیفیت مجدد: اگر فایل ورودی خودش WebP بهینه است، دست‌نخورده می‌ماند
  * - محافظت در برابر decompression bomb با limitInputPixels
+ * - بارگذاری تنبل sharp: اگر کتابخانه نیتیو روی میزبان در دسترس نباشد، فایل
+ *   اعتبارسنجی‌شده با magic bytes به‌صورت امن ذخیره می‌شود تا آپلود ۵۰۰ نشود.
  */
 
 export const ALLOWED_IMAGE_MIMES = [
@@ -28,6 +30,32 @@ export type ImageExt = 'webp' | 'gif' | 'jpg' | 'png';
 
 /** سقف ابعاد پیکسلی ورودی برای جلوگیری از مصرف بیش‌ازحد حافظه (۴۰ مگاپیکسل) */
 const MAX_INPUT_PIXELS = 40_000_000;
+
+const EXT_BY_MIME: Record<AllowedImageMime, ImageExt> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+type SharpFactory = typeof import('sharp')['default'];
+let sharpLoader: Promise<SharpFactory | null> | null = null;
+
+/** بارگذاری تنبل sharp — در صورت نبود باینری نیتیو روی سرور، null برمی‌گرداند */
+async function loadSharp(): Promise<SharpFactory | null> {
+  if (!sharpLoader) {
+    sharpLoader = import('sharp')
+      .then((mod) => {
+        const fn = mod.default ?? (mod as unknown as SharpFactory);
+        return typeof fn === 'function' ? fn : null;
+      })
+      .catch((err) => {
+        console.error('[image-optimizer] sharp unavailable, using validated original:', err);
+        return null;
+      });
+  }
+  return sharpLoader;
+}
 
 export interface ImageProfile {
   maxWidth: number;
@@ -122,6 +150,26 @@ function toSafeImageBuffer(input: Buffer | Uint8Array): Buffer {
   return Buffer.isBuffer(input) ? input : Buffer.from(input);
 }
 
+function originalResult(
+  sourceBuffer: Buffer,
+  sourceMime: AllowedImageMime,
+  width = 0,
+  height = 0
+): OptimizedImageResult {
+  return {
+    buffer: sourceBuffer,
+    mime: sourceMime,
+    ext: EXT_BY_MIME[sourceMime],
+    bytes: sourceBuffer.byteLength,
+    width,
+    height,
+    originalBytes: sourceBuffer.byteLength,
+    originalMime: sourceMime,
+    savingsPercent: 0,
+    convertedToWebp: false,
+  };
+}
+
 /**
  * بهینه‌سازی و تبدیل تصویر ورودی به WebP طبق پروفایل مشخص‌شده.
  * در صورت خرابی فایل تصویر، `ApiError(400, 'VALIDATION', ...)` پرتاب می‌شود.
@@ -135,13 +183,19 @@ export async function optimizeImageToWebp(
   const originalBytes = sourceBuffer.byteLength;
   const profile = IMAGE_PROFILES[profileKey];
 
+  const sharp = await loadSharp();
+  if (!sharp) {
+    return originalResult(sourceBuffer, sourceMime);
+  }
+
   let meta: Metadata;
   try {
     meta = await sharp(sourceBuffer, {
       animated: sourceMime === 'image/gif' || sourceMime === 'image/webp',
       limitInputPixels: MAX_INPUT_PIXELS,
     }).metadata();
-  } catch {
+  } catch (err) {
+    console.warn('[image-optimizer] metadata read failed:', err);
     throw new ApiError(400, 'VALIDATION', 'فایل تصویر خراب یا ناخوانا است');
   }
 
@@ -177,18 +231,7 @@ export async function optimizeImageToWebp(
         sourceMime === 'image/gif' && encoded.data.byteLength >= originalBytes;
 
       if (useOriginal) {
-        return {
-          buffer: sourceBuffer,
-          mime: 'image/gif',
-          ext: 'gif',
-          bytes: originalBytes,
-          width: srcWidth,
-          height: meta.pageHeight ?? srcHeight,
-          originalBytes,
-          originalMime: sourceMime,
-          savingsPercent: 0,
-          convertedToWebp: false,
-        };
+        return originalResult(sourceBuffer, sourceMime, srcWidth, meta.pageHeight ?? srcHeight);
       }
 
       return {
@@ -203,23 +246,10 @@ export async function optimizeImageToWebp(
         savingsPercent: calcSavingsPercent(originalBytes, encoded.data.byteLength),
         convertedToWebp: sourceMime !== 'image/webp',
       };
-    } catch {
-      // اگر انکود انیمیشن خطا داد، فایل GIF معتبر اولیه حفظ می‌شود
-      if (sourceMime === 'image/gif') {
-        return {
-          buffer: sourceBuffer,
-          mime: 'image/gif',
-          ext: 'gif',
-          bytes: originalBytes,
-          width: srcWidth,
-          height: meta.pageHeight ?? srcHeight,
-          originalBytes,
-          originalMime: sourceMime,
-          savingsPercent: 0,
-          convertedToWebp: false,
-        };
-      }
-      throw new ApiError(400, 'VALIDATION', 'پردازش فایل تصویر انجام نشد');
+    } catch (err) {
+      // اگر انکود انیمیشن خطا داد، فایل معتبر اولیه حفظ می‌شود
+      console.warn('[image-optimizer] animated encode failed, keeping original:', err);
+      return originalResult(sourceBuffer, sourceMime, srcWidth, meta.pageHeight ?? srcHeight);
     }
   }
 
@@ -251,18 +281,7 @@ export async function optimizeImageToWebp(
       srcHeight <= profile.maxHeight &&
       (profile.fit === 'inside' || srcWidth === srcHeight);
     if (sourceMime === 'image/webp' && fitsTarget && encoded.data.byteLength >= originalBytes) {
-      return {
-        buffer: sourceBuffer,
-        mime: 'image/webp',
-        ext: 'webp',
-        bytes: originalBytes,
-        width: srcWidth,
-        height: srcHeight,
-        originalBytes,
-        originalMime: sourceMime,
-        savingsPercent: 0,
-        convertedToWebp: false,
-      };
+      return originalResult(sourceBuffer, sourceMime, srcWidth, srcHeight);
     }
 
     return {
@@ -277,7 +296,9 @@ export async function optimizeImageToWebp(
       savingsPercent: calcSavingsPercent(originalBytes, encoded.data.byteLength),
       convertedToWebp: sourceMime !== 'image/webp',
     };
-  } catch {
-    throw new ApiError(400, 'VALIDATION', 'فایل تصویر خراب یا قابل تبدیل به WebP نیست');
+  } catch (err) {
+    // اگر تصویر معتبر بود ولی انکود WebP در محیط سرور خطا داد، نسخه اصلی معتبر ذخیره می‌شود
+    console.warn('[image-optimizer] webp encode failed, keeping validated original:', err);
+    return originalResult(sourceBuffer, sourceMime, srcWidth, srcHeight);
   }
 }

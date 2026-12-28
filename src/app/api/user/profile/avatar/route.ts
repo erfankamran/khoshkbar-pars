@@ -3,6 +3,8 @@ import { requireUser } from '@/server/lib/rbac';
 import { uploadMyAvatar } from '@/server/services/user.service';
 import { ApiError, handleError, ok } from '@/server/lib/api';
 
+export const runtime = 'nodejs';
+export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 /**

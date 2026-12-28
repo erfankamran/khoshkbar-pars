@@ -168,6 +168,8 @@ export async function uploadMyAvatar(userId: string, file: File, req: NextReques
     userId,
     ip: requestIp(req),
     meta: JSON.stringify({ url: media.url }),
+  }).catch((err) => {
+    console.error('[user] avatar securityLog failed:', err);
   });
 
   return {
